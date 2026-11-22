@@ -1,6 +1,9 @@
 import type { NormalisedOrder } from '@moonshot/types';
 import { pool } from '../../db.js';
+import { findCafeById } from '../cafes-repository.js';
 import { consumeRewardForOrder } from '../loyalty/consume-reward-for-order.js';
+import { getStripeConnectAccountId } from '../payments/cafe-payment-config.js';
+import { expireStripeCheckoutSessionBestEffort } from '../payments/stripe-checkout.js';
 import { ORDER_SELECT_COLUMNS } from './order-constants.js';
 import { fetchOrderWithItems } from './order-read.js';
 import type { OrderRowDb } from '../order-map.js';
@@ -70,7 +73,60 @@ export async function findOrderByStripeCheckoutSessionForCafe(
 }
 
 /**
+ * Expire a still-open Checkout Session after we drop or cancel the unpaid draft.
+ * Lookup failures and Stripe reject-already-complete must not fail the caller.
+ */
+export async function expireUnpaidStripeCheckoutForOrder(params: {
+  orderId: string;
+  cafeId: string;
+}): Promise<void> {
+  try {
+    const res = await pool.query<{
+      stripe_checkout_session_id: string | null;
+      payment_status: string;
+    }>(
+      `SELECT stripe_checkout_session_id, payment_status
+       FROM orders WHERE id = $1 AND cafe_id = $2`,
+      [params.orderId, params.cafeId],
+    );
+    const row = res.rows[0];
+    if (!row) return;
+    const sessionId = row.stripe_checkout_session_id?.trim();
+    if (!sessionId || row.payment_status === 'paid') return;
+
+    const cafe = await findCafeById(params.cafeId);
+    if (!cafe) return;
+    const connectedAccountId = getStripeConnectAccountId(cafe.paymentConfig);
+    if (!connectedAccountId) return;
+
+    await expireStripeCheckoutSessionBestEffort({ sessionId, connectedAccountId });
+  } catch (e) {
+    console.warn('[checkout] expire_unpaid_session_lookup_failed', {
+      orderId: params.orderId,
+      cafeId: params.cafeId,
+      err: e,
+    });
+  }
+}
+
+/**
+ * Stripe Checkout stays payable after the customer (or auto-expire) cancels the
+ * unpaid draft. A captured payment must still confirm the ticket rather than
+ * charge a dead row.
+ */
+export function canConfirmUnpaidCheckoutOrder(order: {
+  status: NormalisedOrder['status'];
+  paymentStatus: NormalisedOrder['paymentStatus'];
+}): boolean {
+  if (order.paymentStatus !== 'unpaid') return false;
+  if (order.status === 'pending') return true;
+  return order.status === 'cancelled';
+}
+
+/**
  * Webhook: mark pending order paid + confirmed; idempotent if already paid.
+ * Also reopens unpaid cancelled drafts so a captured Checkout payment still
+ * reaches the KDS instead of stranding the charge.
  */
 export async function confirmOrderPaidFromStripeCheckout(params: {
   orderId: string;
@@ -100,7 +156,7 @@ export async function confirmOrderPaidFromStripeCheckout(params: {
       return existing;
     }
 
-    if (existing.status !== 'pending' || existing.paymentStatus !== 'unpaid') {
+    if (!canConfirmUnpaidCheckoutOrder(existing)) {
       await client.query('ROLLBACK');
       return null;
     }
@@ -115,8 +171,10 @@ export async function confirmOrderPaidFromStripeCheckout(params: {
        SET status = 'confirmed',
            payment_status = 'paid',
            stripe_checkout_session_id = $1,
+           cancel_reason = NULL,
            updated_at = NOW()
-       WHERE id = $2 AND cafe_id = $3 AND status = 'pending' AND payment_status = 'unpaid'
+       WHERE id = $2 AND cafe_id = $3 AND payment_status = 'unpaid'
+         AND status IN ('pending', 'cancelled')
        RETURNING ${ORDER_SELECT_COLUMNS}`,
       [stripeSessionId, orderId, cafeId],
     );

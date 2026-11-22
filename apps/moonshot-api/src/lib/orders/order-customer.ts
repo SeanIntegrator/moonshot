@@ -8,6 +8,7 @@ import {
   ORDER_SELECT_COLUMNS,
   UUID_RE,
 } from './order-constants.js';
+import { expireUnpaidStripeCheckoutForOrder } from './order-checkout.js';
 import { fetchOrderWithItems, normalisedOrdersFromRows } from './order-read.js';
 
 export async function listCustomerOrdersForUser(params: {
@@ -84,5 +85,8 @@ export async function cancelOrderAtCafe(orderId: string, cafeId: string): Promis
 
   const order = await fetchOrderWithItems(pool, orderId, cafeId);
   if (!order) return { kind: 'not_found' };
+  if (existing.paymentStatus === 'unpaid') {
+    await expireUnpaidStripeCheckoutForOrder({ orderId, cafeId });
+  }
   return { kind: 'cancelled', order };
 }

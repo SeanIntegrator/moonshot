@@ -160,4 +160,34 @@ describe('recoverOrderFromStripeCheckoutSession', () => {
     expect(confirmOrderPaidFromStripeCheckout).not.toHaveBeenCalled();
     expect(emitKdsServerToClient).not.toHaveBeenCalled();
   });
+
+  it('still confirms when the unpaid draft was cancelled during checkout', async () => {
+    const cancelled = mockPendingOrder({ status: 'cancelled', cancelReason: 'customer' });
+    const confirmed = mockPendingOrder({ status: 'confirmed', paymentStatus: 'paid' });
+    findOrderByStripeCheckoutSessionForCafe.mockResolvedValue(cancelled);
+    retrieveStripeCheckoutSession.mockResolvedValue({
+      id: 'cs_test_abc',
+      payment_status: 'paid',
+      amount_total: 500,
+      currency: 'gbp',
+      payment_intent: 'pi_test',
+      metadata: {
+        moonshot_order_id: 'order-1',
+        moonshot_cafe_id: 'cafe-1',
+      },
+    });
+    confirmOrderPaidFromStripeCheckout.mockResolvedValue(confirmed);
+
+    const result = await recoverOrderFromStripeCheckoutSession({
+      sessionId: 'cs_test_abc',
+      cafeId: 'cafe-1',
+    });
+
+    expect(confirmOrderPaidFromStripeCheckout).toHaveBeenCalled();
+    expect(emitKdsServerToClient).toHaveBeenCalledWith('cafe-1', {
+      type: 'kds:order:new',
+      order: confirmed,
+    });
+    expect(result).toBe(confirmed);
+  });
 });

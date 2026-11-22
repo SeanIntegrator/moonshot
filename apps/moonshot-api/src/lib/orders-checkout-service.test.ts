@@ -11,6 +11,7 @@ const recordStripeCheckoutSessionForOrder = vi.hoisted(() => vi.fn());
 const deleteAbandonedPendingOrder = vi.hoisted(() => vi.fn());
 const fetchOrderWithItems = vi.hoisted(() => vi.fn());
 const createStripeCheckoutSessionDirectCharge = vi.hoisted(() => vi.fn());
+const expireStripeCheckoutSessionBestEffort = vi.hoisted(() => vi.fn());
 
 const getStripeOrNull = vi.hoisted(() => vi.fn());
 const isStripeConnectReady = vi.hoisted(() => vi.fn());
@@ -41,6 +42,7 @@ vi.mock('./orders/order-read.js', () => ({
 
 vi.mock('./payments/stripe-checkout.js', () => ({
   createStripeCheckoutSessionDirectCharge,
+  expireStripeCheckoutSessionBestEffort,
 }));
 
 vi.mock('./payments/stripe-client.js', () => ({
@@ -125,6 +127,7 @@ describe('createStripeCheckoutOrderResponse', () => {
     });
     recordStripeCheckoutSessionForOrder.mockResolvedValue(undefined);
     deleteAbandonedPendingOrder.mockResolvedValue(undefined);
+    expireStripeCheckoutSessionBestEffort.mockResolvedValue(undefined);
     loadFoodSectionKeysForCafe.mockResolvedValue(['food']);
   });
 
@@ -205,9 +208,10 @@ describe('createStripeCheckoutOrderResponse', () => {
       '22222222-2222-2222-2222-222222222222',
     );
     expect(recordStripeCheckoutSessionForOrder).not.toHaveBeenCalled();
+    expect(expireStripeCheckoutSessionBestEffort).not.toHaveBeenCalled();
   });
 
-  it('deletes abandoned pending order when recording the session fails after Stripe succeeds', async () => {
+  it('expires the live Checkout session then deletes the draft when recording fails after Stripe succeeds', async () => {
     recordStripeCheckoutSessionForOrder.mockRejectedValue(new Error('db write failed'));
 
     await expect(
@@ -223,6 +227,10 @@ describe('createStripeCheckoutOrderResponse', () => {
       }),
     ).rejects.toMatchObject({ message: 'db write failed' });
 
+    expect(expireStripeCheckoutSessionBestEffort).toHaveBeenCalledWith({
+      sessionId: 'cs_test_unit',
+      connectedAccountId: 'acct_unit_test',
+    });
     expect(deleteAbandonedPendingOrder).toHaveBeenCalled();
   });
 
@@ -263,5 +271,9 @@ describe('createStripeCheckoutOrderResponse', () => {
         paymentConfig: {},
       }),
     ).rejects.toBeInstanceOf(ApiHttpError);
+    expect(expireStripeCheckoutSessionBestEffort).toHaveBeenCalledWith({
+      sessionId: 'cs_emptyurl',
+      connectedAccountId: 'acct_unit_test',
+    });
   });
 });
