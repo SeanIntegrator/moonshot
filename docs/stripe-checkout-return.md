@@ -59,6 +59,7 @@ sequenceDiagram
 3. **Confirmation** (either path, idempotent):
    - **`checkout.session.completed`** webhook → `confirmOrderPaidFromStripeCheckout` → **`kds:order:new`** + ETA recompute.
    - **Return URL** → `GET /api/v1/orders/checkout-session/:sessionId` → `recoverOrderFromStripeCheckoutSession` retrieves the session from Stripe when still pending and confirms the same way.
+   Confirm also sets **`board_opened_at = now`**. Pending Checkout drafts are not KDS tickets; without this reset, a customer who pays near the 24h session expiry would have a paid ticket auto-cancelled about an hour later by the 16h board sweep.
 4. Order-ahead **`CheckoutRestore`** confirms the session, **clears the cart** (sessionStorage), then navigates to **`/orders/:id/confirmed`**.
 
 The cart is persisted in **`sessionStorage`** keyed by café slug so a Stripe cancel return to `/checkout` keeps lines; success clears it to avoid duplicate orders.

@@ -71,6 +71,11 @@ export async function findOrderByStripeCheckoutSessionForCafe(
 
 /**
  * Webhook: mark pending order paid + confirmed; idempotent if already paid.
+ *
+ * Resets `board_opened_at` so the 16h KDS auto-expire window starts when the
+ * ticket actually appears on the board. Pending Stripe drafts are not KDS
+ * tickets; leaving the insert-time clock would auto-cancel a just-paid order
+ * if the customer completed Checkout near the session's 24h expiry.
  */
 export async function confirmOrderPaidFromStripeCheckout(params: {
   orderId: string;
@@ -115,6 +120,7 @@ export async function confirmOrderPaidFromStripeCheckout(params: {
        SET status = 'confirmed',
            payment_status = 'paid',
            stripe_checkout_session_id = $1,
+           board_opened_at = NOW(),
            updated_at = NOW()
        WHERE id = $2 AND cafe_id = $3 AND status = 'pending' AND payment_status = 'unpaid'
        RETURNING ${ORDER_SELECT_COLUMNS}`,

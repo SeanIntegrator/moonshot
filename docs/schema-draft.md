@@ -213,7 +213,7 @@ Implemented in Phase 2 (`002_orders_schema.sql`). Guest pay-in-store and Stripe 
 | pickup_time          | TIMESTAMPTZ | **live** ETA (auto-updated) |
 | requested_pickup_not_before | TIMESTAMPTZ | optional customer delay floor (`pickupDelayMinutes`) |
 | completed_at         | TIMESTAMPTZ | set when KDS / flow completes |
-| board_opened_at      | TIMESTAMPTZ | when ticket (re)entered the KDS board; defaults to place time, reset on recall |
+| board_opened_at      | TIMESTAMPTZ | when ticket (re)entered the KDS board; defaults to place time (pay-in-store / POS), reset on Stripe payment confirm and recall |
 | edit_token           | UUID        | secret for `PATCH` merge flow |
 | parent_order_id      | UUID        | FK → orders nullable; **audit trail** for add-on checkouts linked to same basket |
 | stripe_checkout_session_id | TEXT  | latest or initial session id (nullable) |

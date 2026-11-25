@@ -161,7 +161,7 @@ Stale never-completed tickets (`pending` / `confirmed` / `preparing` / `ready`) 
 1. `POST /internal/orders/expire-stale` (Railway cron, recommended hourly)
 2. On-read when listing KDS open orders (café-bound KDS JWT)
 
-Customer `GET /orders/me` only lists the caller's rows — it must not run the café-wide sweep (customer JWTs are not café-bound; `X-Cafe-Slug` is chosen by the client). Age is measured from `board_opened_at` (defaults to place time; **recall sets it to now**) so a remade ticket whose original `created_at` is older than 16h is not immediately auto-cancelled. Specific-id recall and the Recent orders dialog (`LIMIT 20`) are not clock-bounded.
+Customer `GET /orders/me` only lists the caller's rows — it must not run the café-wide sweep (customer JWTs are not café-bound; `X-Cafe-Slug` is chosen by the client). Age is measured from `board_opened_at` (defaults to place time for pay-in-store / POS; **Stripe payment confirm and recall set it to now**) so a remade ticket whose original `created_at` is older than 16h is not immediately auto-cancelled, and a late Checkout payment is not auto-cancelled an hour later. Specific-id recall and the Recent orders dialog (`LIMIT 20`) are not clock-bounded.
 
 Pending recalls are `isProtected` in `orders-store` so a poll between the optimistic insert and the server response cannot delete the card. The same hook covers dismissing cards (collapse animation).
 
