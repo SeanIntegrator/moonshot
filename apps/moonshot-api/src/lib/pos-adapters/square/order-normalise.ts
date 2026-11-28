@@ -110,6 +110,31 @@ function mapLineItems(raw: unknown): NormalisedOrderItem[] {
   return out;
 }
 
+/** Square SDK is camelCase; raw JSON payloads may still use snake_case. */
+function rawSquareLineItems(order: Record<string, unknown>): unknown {
+  if (Array.isArray(order.lineItems)) return order.lineItems;
+  if (Array.isArray(order.line_items)) return order.line_items;
+  return null;
+}
+
+function squareOrderState(order: Record<string, unknown>): string {
+  return typeof order.state === 'string' ? order.state.toUpperCase() : '';
+}
+
+function squareOrderIsCanceled(order: Record<string, unknown>): boolean {
+  const state = squareOrderState(order);
+  return state === 'CANCELED' || state === 'CANCELLED';
+}
+
+function squareOrderHasLineItems(order: Record<string, unknown>): boolean {
+  return mapLineItems(rawSquareLineItems(order)).length > 0;
+}
+
+/** Retrieve is usable if it has lines, or is canceled (ingress maps that to order_removed). */
+function squareOrderRetrieveIsComplete(order: Record<string, unknown>): boolean {
+  return squareOrderIsCanceled(order) || squareOrderHasLineItems(order);
+}
+
 /** Map a Square Order object into a partial NormalisedOrder snapshot for ingress. */
 export function squareOrderToSnapshot(
   cafeId: string,
@@ -118,6 +143,7 @@ export function squareOrderToSnapshot(
   const total = order.totalMoney as MoneyLike;
   const currency =
     (total && typeof total.currency === 'string' && total.currency.toUpperCase()) || 'GBP';
+  const items = mapLineItems(rawSquareLineItems(order));
 
   return {
     cafeId,
@@ -130,8 +156,10 @@ export function squareOrderToSnapshot(
     paymentStatus: paymentStatusFromOrder(order),
     totalMinor: moneyMinor(total),
     currency,
-    items: mapLineItems(order.lineItems),
-    detailsPending: false,
+    items,
+    // Empty line_items on a retrieved OPEN order is incomplete (create race / sparse payload),
+    // not a processed empty ticket. Ingress must not wipe existing KDS lines.
+    detailsPending: items.length === 0,
   };
 }
 
@@ -159,12 +187,15 @@ export async function fetchSquareOrder(params: {
 }): Promise<Record<string, unknown> | null> {
   const sleep = params.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   let lastError: unknown;
+  let lastIncomplete: Record<string, unknown> | null = null;
   for (let attempt = 0; attempt < FETCH_SQUARE_ORDER_RETRY_BACKOFF_MS.length; attempt++) {
     const wait = FETCH_SQUARE_ORDER_RETRY_BACKOFF_MS[attempt]!;
     if (wait > 0) await sleep(wait);
     try {
       const order = await retrieveSquareOrderOnce(params);
-      if (order) return order;
+      if (!order) continue;
+      if (squareOrderRetrieveIsComplete(order)) return order;
+      lastIncomplete = order;
     } catch (err) {
       lastError = err;
       console.error('[square-order] retrieve_order_retry', {
@@ -174,6 +205,7 @@ export async function fetchSquareOrder(params: {
       });
     }
   }
+  if (lastIncomplete) return lastIncomplete;
   if (lastError) throw lastError;
   return null;
 }

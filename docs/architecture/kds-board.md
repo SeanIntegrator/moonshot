@@ -150,7 +150,7 @@ Baristas can untick lines in the Recent orders dialog. Only ticked lines come ba
 
 POS webhooks upsert `order_items` on `(order_id, pos_line_uid)`. Square's line `uid` is stored as `pos_line_uid`; `order_items.id` (the KDS line key) is preserved across updates so made-state and recall selection survive. App orders use positional `app:${index}` keys at insert.
 
-If Square retrieve fails after three attempts, ingress persists `detailsPending: true` and **does not** wipe existing lines. The KDS card shows **Details pending** until a later webhook fills the snapshot.
+If Square retrieve fails after three attempts, **or** returns an OPEN order with no `line_items`, ingress persists `detailsPending: true` and **does not** wipe existing lines. A later `order.created` retrieve that races behind `order.updated` therefore cannot delete a ticket that already has drinks on it. The KDS card shows **Details pending** until a later webhook fills the snapshot.
 
 ## Open-board window
 

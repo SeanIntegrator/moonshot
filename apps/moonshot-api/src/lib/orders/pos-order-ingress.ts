@@ -37,6 +37,14 @@ function snapshotLines(items: NormalisedOrderItem[] | undefined): UpsertSnapshot
   }));
 }
 
+/** Failed retrieve *or* a retrieve with no lines — do not treat as a processed empty ticket. */
+function snapshotLacksLines(
+  detailsPending: boolean,
+  items: UpsertSnapshotLine[],
+): boolean {
+  return detailsPending || items.length === 0;
+}
+
 async function orderHasItems(client: PoolClient, orderId: string): Promise<boolean> {
   const { rows } = await client.query<{ exists: boolean }>(
     `SELECT EXISTS(SELECT 1 FROM order_items WHERE order_id = $1) AS exists`,
@@ -125,9 +133,12 @@ export async function persistPosOrderEvent(
       }
 
       const hasItems = await orderHasItems(client, existing.id);
-      // A failed retrieve must not wipe lines; only mark pending when the card is still empty.
-      const nextDetailsPending = detailsPending ? !hasItems : false;
-      const replaceLines = !detailsPending;
+      // Failed retrieve *or* empty line snapshot must not wipe lines; only mark
+      // pending when the card is still empty.
+      const incompleteSnapshot = snapshotLacksLines(detailsPending, items);
+      const preserveExisting = incompleteSnapshot && hasItems;
+      const nextDetailsPending = incompleteSnapshot ? !hasItems : false;
+      const replaceLines = !incompleteSnapshot;
 
       const updated = await client.query<OrderRowDb>(
         `UPDATE orders SET
@@ -147,12 +158,12 @@ export async function persistPosOrderEvent(
          WHERE id = $8 AND cafe_id = $9
          RETURNING ${ORDER_SELECT_COLUMNS}`,
         [
-          detailsPending && hasItems ? existing.customer_name : customerName,
-          detailsPending && hasItems ? existing.notes : notes,
-          detailsPending && hasItems ? existing.total_minor : totalMinor,
-          detailsPending && hasItems ? existing.currency : currency,
-          detailsPending && hasItems ? existing.order_type : orderType,
-          detailsPending && hasItems ? existing.payment_status : paymentStatus,
+          preserveExisting ? existing.customer_name : customerName,
+          preserveExisting ? existing.notes : notes,
+          preserveExisting ? existing.total_minor : totalMinor,
+          preserveExisting ? existing.currency : currency,
+          preserveExisting ? existing.order_type : orderType,
+          preserveExisting ? existing.payment_status : paymentStatus,
           nextDetailsPending,
           existing.id,
           event.cafeId,
@@ -164,6 +175,7 @@ export async function persistPosOrderEvent(
       }
       created = false;
     } else {
+      const incompleteSnapshot = snapshotLacksLines(detailsPending, items);
       const inserted = await client.query<OrderRowDb>(
         `INSERT INTO orders (
            cafe_id, user_id, pos_order_id, customer_name, notes, total_minor, currency,
@@ -179,11 +191,11 @@ export async function persistPosOrderEvent(
           currency,
           orderType,
           paymentStatus,
-          detailsPending,
+          incompleteSnapshot,
         ],
       );
       orderRow = inserted.rows[0]!;
-      if (!detailsPending) {
+      if (!incompleteSnapshot) {
         await upsertOrderItems(client, orderRow.id, items);
       }
       created = true;

@@ -311,4 +311,104 @@ describe('persistPosOrderEvent', () => {
     const upd = client.query.mock.calls.find((c) => String(c[0]).startsWith('UPDATE orders SET'));
     expect(upd?.[1]?.[6]).toBe(false);
   });
+
+  it('does not wipe existing lines when a later retrieve returns an empty snapshot', async () => {
+    const existing = {
+      id: 'ord-uuid-1',
+      cafe_id: 'cafe-1',
+      user_id: null,
+      pos_order_id: 'sq-ord-1',
+      customer_name: 'Alex',
+      notes: null,
+      total_minor: 400,
+      currency: 'GBP',
+      order_type: 'takeaway',
+      source: 'pos',
+      status: 'confirmed',
+      payment_status: 'paid',
+      quoted_pickup_time: null,
+      pickup_time: null,
+      completed_at: null,
+      edit_token: null,
+      parent_order_id: null,
+      stripe_checkout_session_id: null,
+      created_at: new Date(),
+      updated_at: new Date(),
+    };
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('FROM orders') && sql.includes('pos_order_id')) {
+          return { rows: [existing] };
+        }
+        if (sql.includes('EXISTS')) return { rows: [{ exists: true }] };
+        if (sql.startsWith('UPDATE orders')) return { rows: [existing] };
+        return { rows: [] };
+      }),
+      release: vi.fn(),
+    };
+    const db = {
+      connect: vi.fn(async () => client),
+      query: vi.fn(async (sql: string) => client.query(sql)),
+    };
+    fetchOrderWithItems.mockResolvedValue({ id: 'ord-uuid-1' });
+
+    // Successful retrieve that simply omitted lineItems (detailsPending unset).
+    await persistPosOrderEvent(
+      openEvent({
+        snapshot: {
+          customerName: 'POS Guest',
+          totalMinor: 0,
+          items: [],
+        },
+      }),
+      db as never,
+    );
+
+    expect(
+      client.query.mock.calls.some(
+        (c) =>
+          String(c[0]).includes('INSERT INTO order_items') ||
+          String(c[0]).includes('DELETE FROM order_items'),
+      ),
+    ).toBe(false);
+    const upd = client.query.mock.calls.find((c) => String(c[0]).startsWith('UPDATE orders SET'));
+    // Preserve name/total; details_pending stays false because the card already has lines.
+    expect(upd?.[1]?.[0]).toBe('Alex');
+    expect(upd?.[1]?.[2]).toBe(400);
+    expect(upd?.[1]?.[6]).toBe(false);
+  });
+
+  it('creates a detailsPending stub when the first snapshot has no lines', async () => {
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('FROM orders') && sql.includes('pos_order_id')) return { rows: [] };
+        if (sql.startsWith('INSERT INTO orders')) {
+          return { rows: [{ id: 'ord-uuid-1', cafe_id: 'cafe-1', status: 'confirmed' }] };
+        }
+        return { rows: [] };
+      }),
+      release: vi.fn(),
+    };
+    const db = {
+      connect: vi.fn(async () => client),
+      query: vi.fn(async (sql: string) => client.query(sql)),
+    };
+    fetchOrderWithItems.mockResolvedValue({ id: 'ord-uuid-1', detailsPending: true });
+
+    const created = await persistPosOrderEvent(
+      openEvent({
+        snapshot: {
+          customerName: 'POS Guest',
+          items: [],
+        },
+      }),
+      db as never,
+    );
+    expect(created.kind).toBe('created');
+    expect(client.query.mock.calls.some((c) => String(c[0]).includes('order_items'))).toBe(false);
+    const insertOrders = client.query.mock.calls.find((c) =>
+      String(c[0]).startsWith('INSERT INTO orders'),
+    );
+    expect(insertOrders?.[1]?.[8]).toBe(true);
+  });
 });
