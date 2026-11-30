@@ -34,6 +34,13 @@ export type RefreshDueResult = {
   details: RefreshOneResult[];
 };
 
+/** Same-process coalescing — Square rotates refresh tokens, so overlapping ObtainToken races. */
+const inflightByCafe = new Map<string, Promise<RefreshOneResult>>();
+
+export function resetTokenRefreshInflightForTests(): void {
+  inflightByCafe.clear();
+}
+
 function expiresAtFromTokenResponse(expiresAt: string | undefined): Date {
   if (expiresAt) {
     const d = new Date(expiresAt);
@@ -42,9 +49,23 @@ function expiresAtFromTokenResponse(expiresAt: string | undefined): Date {
   return new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 }
 
+/** True when stored tokens already moved past the snapshot this caller loaded. */
+function tokensMovedSince(
+  latest: PosConnectionSecrets,
+  attempted: PosConnectionSecrets,
+): boolean {
+  return (
+    latest.refreshToken !== attempted.refreshToken ||
+    latest.accessToken !== attempted.accessToken ||
+    latest.lastRefreshedAt.getTime() > attempted.lastRefreshedAt.getTime()
+  );
+}
+
 /**
  * Call Square ObtainToken(grant_type=refresh_token) and persist the new tokens.
- * On permanent auth failure, marks the connection `needs_reauth` and stops retrying.
+ * On permanent auth failure, marks the connection `needs_reauth` and stops retrying
+ * — unless a peer refresh already rotated the stored tokens (invalid_grant on the
+ * stale snapshot is then expected, not a seller-facing reconnect).
  */
 export async function refreshSquareConnection(
   db: Db,
@@ -52,13 +73,43 @@ export async function refreshSquareConnection(
   environment?: SquareClientEnvironment,
 ): Promise<RefreshOneResult> {
   const cafeId = conn.cafeId;
+  const existing = inflightByCafe.get(cafeId);
+  if (existing) return existing;
+
+  const pending = refreshSquareConnectionOnce(db, conn, environment).finally(() => {
+    if (inflightByCafe.get(cafeId) === pending) {
+      inflightByCafe.delete(cafeId);
+    }
+  });
+  inflightByCafe.set(cafeId, pending);
+  return pending;
+}
+
+async function refreshSquareConnectionOnce(
+  db: Db,
+  conn: PosConnectionSecrets,
+  environment?: SquareClientEnvironment,
+): Promise<RefreshOneResult> {
+  const cafeId = conn.cafeId;
+  const latest = await getPosConnection(db, cafeId, POS_PROVIDERS.square);
+  if (!latest || latest.status !== 'active') {
+    return {
+      kind: 'skipped',
+      cafeId,
+      reason: latest ? `status_${latest.status}` : 'missing',
+    };
+  }
+  if (tokensMovedSince(latest, conn)) {
+    return { kind: 'refreshed', cafeId };
+  }
+
   try {
     const appClient = createSquareAppClient(environment);
     const tokenRes = await appClient.oAuth.obtainToken({
       clientId: resolveSquareApplicationId(),
       clientSecret: resolveSquareApplicationSecret(),
       grantType: 'refresh_token',
-      refreshToken: conn.refreshToken,
+      refreshToken: latest.refreshToken,
     });
 
     const accessToken = tokenRes.accessToken;
@@ -77,6 +128,10 @@ export async function refreshSquareConnection(
     return { kind: 'refreshed', cafeId };
   } catch (err) {
     if (isPermanentSquareAuthFailure(err)) {
+      const after = await getPosConnection(db, cafeId, POS_PROVIDERS.square);
+      if (after?.status === 'active' && tokensMovedSince(after, latest)) {
+        return { kind: 'refreshed', cafeId };
+      }
       await markNeedsReauth(db, cafeId, POS_PROVIDERS.square);
       console.error('[pos] square_refresh_needs_reauth', {
         cafeId,
