@@ -207,6 +207,31 @@ describe('squareOrderToSnapshot', () => {
     expect(snap.totalMinor).toBe(100);
     expect(snap.items).toHaveLength(1);
     expect(snap.items![0]!.quantity).toBe(2);
+    expect(snap.detailsPending).toBe(false);
+  });
+
+  it('treats a retrieved order with no line items as detailsPending', () => {
+    const snap = squareOrderToSnapshot('cafe-1', {
+      id: 'o1',
+      state: 'OPEN',
+      ticketName: 'Sean',
+      totalMoney: { amount: 350n, currency: 'GBP' },
+    });
+    expect(snap.items).toEqual([]);
+    expect(snap.detailsPending).toBe(true);
+    expect(snap.customerName).toBe('Sean');
+  });
+
+  it('maps snake_case line_items from raw JSON payloads', () => {
+    const snap = squareOrderToSnapshot('cafe-1', {
+      id: 'o1',
+      state: 'OPEN',
+      totalMoney: { amount: 100n, currency: 'GBP' },
+      line_items: [{ uid: 'a', name: 'Tea', quantity: '1', basePriceMoney: { amount: 100n } }],
+    });
+    expect(snap.items).toHaveLength(1);
+    expect(snap.items![0]!.itemName).toBe('Tea');
+    expect(snap.detailsPending).toBe(false);
   });
 
   it('maps order-level and line-level notes', () => {

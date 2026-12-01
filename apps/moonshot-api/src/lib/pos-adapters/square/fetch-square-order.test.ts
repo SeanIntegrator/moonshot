@@ -45,4 +45,36 @@ describe('fetchSquareOrder retries', () => {
     ).resolves.toBeNull();
     expect(get).toHaveBeenCalledTimes(3);
   });
+
+  it('retries when retrieve returns an order with no line items, then uses the filled snapshot', async () => {
+    get
+      .mockResolvedValueOnce({ order: { id: 'sq-1', state: 'OPEN' } })
+      .mockResolvedValueOnce({ order: { id: 'sq-1', state: 'OPEN', lineItems: [] } })
+      .mockResolvedValueOnce({
+        order: {
+          id: 'sq-1',
+          state: 'OPEN',
+          lineItems: [{ uid: 'li1', name: 'Latte', quantity: '1' }],
+        },
+      });
+
+    const order = await fetchSquareOrder({
+      accessToken: 'tok',
+      orderId: 'sq-1',
+      sleep,
+    });
+    expect(order?.lineItems).toEqual([{ uid: 'li1', name: 'Latte', quantity: '1' }]);
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns a canceled order even when it has no line items', async () => {
+    get.mockResolvedValueOnce({ order: { id: 'sq-1', state: 'CANCELED' } });
+    const order = await fetchSquareOrder({
+      accessToken: 'tok',
+      orderId: 'sq-1',
+      sleep,
+    });
+    expect(order).toEqual({ id: 'sq-1', state: 'CANCELED' });
+    expect(get).toHaveBeenCalledTimes(1);
+  });
 });
