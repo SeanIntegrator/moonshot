@@ -5,6 +5,7 @@ const {
   ensureFreshSquareAccessToken,
   fetchSquareCatalog,
   searchSquareCatalogSince,
+  enrichIncrementalCatalogSnapshot,
   syncNormalisedMenuCatalog,
   markCatalogSyncing,
   markCatalogSyncSuccess,
@@ -15,6 +16,7 @@ const {
   ensureFreshSquareAccessToken: vi.fn(),
   fetchSquareCatalog: vi.fn(),
   searchSquareCatalogSince: vi.fn(),
+  enrichIncrementalCatalogSnapshot: vi.fn(async (snapshot: unknown) => snapshot),
   syncNormalisedMenuCatalog: vi.fn(),
   markCatalogSyncing: vi.fn(),
   markCatalogSyncSuccess: vi.fn(),
@@ -30,7 +32,7 @@ vi.mock('./token-refresh.js', () => ({
 vi.mock('./catalog-fetch.js', () => ({
   fetchSquareCatalog,
   searchSquareCatalogSince,
-  enrichSnapshotWithMissingCategories: vi.fn(async (snapshot: unknown) => snapshot),
+  enrichIncrementalCatalogSnapshot,
 }));
 
 vi.mock('../../menu/menu-sync-catalog.js', () => ({
@@ -106,6 +108,8 @@ beforeEach(() => {
   ensureFreshSquareAccessToken.mockReset();
   fetchSquareCatalog.mockReset();
   searchSquareCatalogSince.mockReset();
+  enrichIncrementalCatalogSnapshot.mockReset();
+  enrichIncrementalCatalogSnapshot.mockImplementation(async (snapshot: unknown) => snapshot);
   syncNormalisedMenuCatalog.mockReset();
   markCatalogSyncing.mockReset();
   markCatalogSyncSuccess.mockReset();
@@ -146,6 +150,7 @@ describe('runCatalogSyncForCafe', () => {
     expect(searchSquareCatalogSince).toHaveBeenCalledWith(
       expect.objectContaining({ beginTime: cursor.toISOString() }),
     );
+    expect(enrichIncrementalCatalogSnapshot).toHaveBeenCalledTimes(1);
     expect(fetchSquareCatalog).not.toHaveBeenCalled();
     expect(markCatalogSyncSuccess).toHaveBeenCalledWith(
       expect.anything(),
@@ -173,6 +178,7 @@ describe('runCatalogSyncForCafe', () => {
 
     expect(fetchSquareCatalog).toHaveBeenCalled();
     expect(searchSquareCatalogSince).not.toHaveBeenCalled();
+    expect(enrichIncrementalCatalogSnapshot).not.toHaveBeenCalled();
   });
 });
 

@@ -53,7 +53,11 @@ function item(overrides: Partial<NormalisedMenuItem> = {}): NormalisedMenuItem {
   };
 }
 
-function catalog(items: NormalisedMenuItem[] = [], deleted: string[] = []): PosCatalog {
+function catalog(
+  items: NormalisedMenuItem[] = [],
+  deleted: string[] = [],
+  extra: Partial<PosCatalog> = {},
+): PosCatalog {
   return {
     cafeId: 'cafe-1',
     sections: [],
@@ -61,6 +65,7 @@ function catalog(items: NormalisedMenuItem[] = [], deleted: string[] = []): PosC
     groupsByPosId: new Map(),
     deletedPosItemIds: deleted,
     fetchedAt: new Date().toISOString(),
+    ...extra,
   };
 }
 
@@ -138,6 +143,71 @@ describe('syncNormalisedMenuCatalog', () => {
     // No archetype → Square groups only (empty here); prep NOT preserved.
     const { setMenuItemModifierGroups } = await import('./menu-modifier-library.js');
     expect(setMenuItemModifierGroups).toHaveBeenCalledWith(expect.anything(), 'mi-1', []);
+  });
+
+  it('does not wipe POS modifier attachments when the snapshot omitted the lists', async () => {
+    const { setMenuItemModifierGroups } = await import('./menu-modifier-library.js');
+    vi.mocked(setMenuItemModifierGroups).mockClear();
+
+    const client = createClient((sql) => {
+      if (sql.includes('drink_archetype_config') && sql.startsWith('SELECT')) {
+        return { rows: [{ drink_archetype_config: {} }] };
+      }
+      if (sql.includes('FROM menu_items WHERE cafe_id') && sql.includes('pos_item_id')) {
+        return { rows: [existingItemRow()] };
+      }
+      if (sql.includes('MAX(sort_order)')) return { rows: [{ max: 0 }] };
+      if (sql.includes('FROM menu_sections') && sql.includes('kind =')) return { rows: [] };
+      if (sql.includes('SELECT kds_config')) return { rows: [{ kds_config: {} }] };
+      return { rows: [] };
+    });
+
+    await syncNormalisedMenuCatalog(
+      client as never,
+      'cafe-1',
+      catalog([item()], [], {
+        preserveModifierAttachmentsPosItemIds: ['ITEM_LATTE'],
+      }),
+    );
+
+    expect(setMenuItemModifierGroups).not.toHaveBeenCalled();
+  });
+
+  it('does not clear POS photos when IMAGE objects were omitted from the snapshot', async () => {
+    const calls: { sql: string; params?: unknown[] }[] = [];
+    const client = createClient((sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes('drink_archetype_config') && sql.startsWith('SELECT')) {
+        return { rows: [{ drink_archetype_config: {} }] };
+      }
+      if (sql.includes('FROM menu_items WHERE cafe_id') && sql.includes('pos_item_id')) {
+        return {
+          rows: [
+            existingItemRow({
+              image_url: 'https://square-cdn.example/latte.jpg',
+              image_source: 'pos',
+            }),
+          ],
+        };
+      }
+      if (sql.includes('MAX(sort_order)')) return { rows: [{ max: 0 }] };
+      if (sql.includes('FROM menu_sections') && sql.includes('kind =')) return { rows: [] };
+      if (sql.includes('SELECT kds_config')) return { rows: [{ kds_config: {} }] };
+      return { rows: [] };
+    });
+
+    await syncNormalisedMenuCatalog(
+      client as never,
+      'cafe-1',
+      catalog([item({ imageUrl: null })], [], {
+        preservePosImagePosItemIds: ['ITEM_LATTE'],
+      }),
+    );
+
+    const imageWrite = calls.find(
+      (c) => c.sql.includes('UPDATE menu_items SET') && c.sql.includes('image_url'),
+    );
+    expect(imageWrite).toBeUndefined();
   });
 
   it('preserves Moonshot prep attachments when archetype is set', async () => {

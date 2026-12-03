@@ -64,6 +64,36 @@ export function collectReferencedCategoryIds(items: CatalogObject.Item[]): strin
   return [...ids];
 }
 
+/**
+ * Collect Square modifier-list ids referenced by live items (`modifierListInfo`).
+ * Incremental Search omits unchanged MODIFIER_LIST objects, so these ids are
+ * often missing from the snapshot even though the ITEM still points at them.
+ */
+export function collectReferencedModifierListIds(items: CatalogObject.Item[]): string[] {
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (item.isDeleted) continue;
+    for (const info of item.itemData?.modifierListInfo ?? []) {
+      if (info.enabled === false) continue;
+      const id = info.modifierListId?.trim();
+      if (id) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
+/** Collect Square IMAGE object ids referenced by live items (`imageIds`). */
+export function collectReferencedImageIds(items: CatalogObject.Item[]): string[] {
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (item.isDeleted) continue;
+    for (const imageId of item.itemData?.imageIds ?? []) {
+      if (imageId?.trim()) ids.add(imageId.trim());
+    }
+  }
+  return [...ids];
+}
+
 function categoryAncestorIds(cat: CatalogObject.Category): string[] {
   const out: string[] = [];
   const parent = cat.categoryData?.parentCategory;
@@ -120,6 +150,99 @@ export async function enrichSnapshotWithMissingCategories(
   }
 
   return { ...snapshot, categories };
+}
+
+async function batchGetCatalogObjects(params: {
+  objectIds: string[];
+  accessToken: string;
+  environment?: SquareClientEnvironment;
+}): Promise<CatalogObject[]> {
+  if (params.objectIds.length === 0) return [];
+  const client = createSquareClient({
+    accessToken: params.accessToken,
+    environment: params.environment,
+  });
+  const found: CatalogObject[] = [];
+  for (let i = 0; i < params.objectIds.length; i += BATCH_GET_CHUNK) {
+    const chunk = params.objectIds.slice(i, i + BATCH_GET_CHUNK);
+    const res = await client.catalog.batchGet({
+      objectIds: chunk,
+      includeRelatedObjects: true,
+    });
+    found.push(...(res.objects ?? []), ...(res.relatedObjects ?? []));
+  }
+  return found;
+}
+
+/**
+ * BatchRetrieve MODIFIER_LIST objects referenced by items but missing from an
+ * incremental snapshot. Without this, normalise skips the lists and upsert
+ * replaces item attachments with `[]`, wiping milk/syrup options after a
+ * price-only Square edit.
+ */
+export async function enrichSnapshotWithMissingModifierLists(
+  snapshot: SquareCatalogSnapshot,
+  opts: { accessToken: string; environment?: SquareClientEnvironment },
+): Promise<SquareCatalogSnapshot> {
+  const known = new Set(
+    snapshot.modifierLists.map((l) => l.id).filter((id): id is string => Boolean(id)),
+  );
+  const pending = collectReferencedModifierListIds(snapshot.items).filter((id) => !known.has(id));
+  if (pending.length === 0) return snapshot;
+
+  const modifierLists = [...snapshot.modifierLists];
+  for (const obj of await batchGetCatalogObjects({
+    objectIds: pending,
+    accessToken: opts.accessToken,
+    environment: opts.environment,
+  })) {
+    if (obj.type !== 'MODIFIER_LIST' || !obj.id || known.has(obj.id)) continue;
+    modifierLists.push(obj);
+    known.add(obj.id);
+  }
+  return { ...snapshot, modifierLists };
+}
+
+/**
+ * BatchRetrieve IMAGE objects referenced by items but missing from an incremental
+ * snapshot. Missing URLs would otherwise look like Square dropped the photo.
+ */
+export async function enrichSnapshotWithMissingImages(
+  snapshot: SquareCatalogSnapshot,
+  opts: { accessToken: string; environment?: SquareClientEnvironment },
+): Promise<SquareCatalogSnapshot> {
+  const known = new Set(
+    snapshot.images.map((img) => img.id).filter((id): id is string => Boolean(id)),
+  );
+  const pending = collectReferencedImageIds(snapshot.items).filter((id) => !known.has(id));
+  if (pending.length === 0) return snapshot;
+
+  const images = [...snapshot.images];
+  for (const obj of await batchGetCatalogObjects({
+    objectIds: pending,
+    accessToken: opts.accessToken,
+    environment: opts.environment,
+  })) {
+    if (obj.type !== 'IMAGE' || !obj.id || known.has(obj.id)) continue;
+    images.push(obj);
+    known.add(obj.id);
+  }
+  return { ...snapshot, images };
+}
+
+/**
+ * Incremental Search returns only objects mutated since the cursor. Pull
+ * categories, modifier lists, and images the items still reference so upsert
+ * does not treat omission as deletion.
+ */
+export async function enrichIncrementalCatalogSnapshot(
+  snapshot: SquareCatalogSnapshot,
+  opts: { accessToken: string; environment?: SquareClientEnvironment },
+): Promise<SquareCatalogSnapshot> {
+  let next = await enrichSnapshotWithMissingCategories(snapshot, opts);
+  next = await enrichSnapshotWithMissingModifierLists(next, opts);
+  next = await enrichSnapshotWithMissingImages(next, opts);
+  return next;
 }
 
 /**

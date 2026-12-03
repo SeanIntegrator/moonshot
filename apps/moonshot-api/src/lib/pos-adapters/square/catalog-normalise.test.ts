@@ -163,6 +163,74 @@ describe('catalog-normalise', () => {
     expect(catalog.sections.some((s) => s.key === 'uncategorised')).toBe(false);
   });
 
+  it('marks items whose modifier lists are missing from the snapshot for attachment preserve', () => {
+    const snapshot: SquareCatalogSnapshot = {
+      items: [
+        {
+          type: 'ITEM',
+          id: 'ITEM_LATTE',
+          isDeleted: false,
+          itemData: {
+            name: 'Latte',
+            modifierListInfo: [{ modifierListId: 'LIST_MILKS', enabled: true }],
+            variations: [
+              {
+                type: 'ITEM_VARIATION',
+                id: 'VAR_LATTE',
+                isDeleted: false,
+                itemVariationData: {
+                  name: 'Regular',
+                  priceMoney: { amount: 350n, currency: 'GBP' },
+                },
+              },
+            ],
+          },
+        },
+      ],
+      categories: [],
+      modifierLists: [],
+      images: [],
+      latestTime: new Date().toISOString(),
+    };
+    const catalog = normaliseSquareCatalog('cafe-1', snapshot);
+    expect(catalog.items.find((i) => i.posItemId === 'ITEM_LATTE')?.modifierGroups).toEqual([]);
+    expect(catalog.preserveModifierAttachmentsPosItemIds).toContain('ITEM_LATTE');
+  });
+
+  it('marks items whose IMAGE objects are missing from the snapshot for photo preserve', () => {
+    const snapshot: SquareCatalogSnapshot = {
+      items: [
+        {
+          type: 'ITEM',
+          id: 'ITEM_LATTE',
+          isDeleted: false,
+          itemData: {
+            name: 'Latte',
+            imageIds: ['IMG_MISSING'],
+            variations: [
+              {
+                type: 'ITEM_VARIATION',
+                id: 'VAR_LATTE',
+                isDeleted: false,
+                itemVariationData: {
+                  name: 'Regular',
+                  priceMoney: { amount: 350n, currency: 'GBP' },
+                },
+              },
+            ],
+          },
+        },
+      ],
+      categories: [],
+      modifierLists: [],
+      images: [],
+      latestTime: new Date().toISOString(),
+    };
+    const catalog = normaliseSquareCatalog('cafe-1', snapshot);
+    expect(catalog.items.find((i) => i.posItemId === 'ITEM_LATTE')?.imageUrl).toBeNull();
+    expect(catalog.preservePosImagePosItemIds).toContain('ITEM_LATTE');
+  });
+
   it('keeps unused live categories from the snapshot (empty leaves)', () => {
     const snapshot: SquareCatalogSnapshot = {
       items: [],

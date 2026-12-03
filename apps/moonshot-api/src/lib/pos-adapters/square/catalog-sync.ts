@@ -12,7 +12,7 @@ import {
 } from '../../pos-connections-repository.js';
 import { ensureFreshSquareAccessToken } from './token-refresh.js';
 import {
-  enrichSnapshotWithMissingCategories,
+  enrichIncrementalCatalogSnapshot,
   fetchSquareCatalog,
   searchSquareCatalogSince,
 } from './catalog-fetch.js';
@@ -125,10 +125,11 @@ export async function runCatalogSyncForCafe(
           environment,
         });
 
-    // Item-only deltas omit CATEGORY objects; pull referenced categories (+ parents)
-    // so placement and section upsert still work for brand-new leaves.
+    // Item-only deltas omit unchanged CATEGORY / MODIFIER_LIST / IMAGE objects.
+    // Pull the ones items still reference so upsert does not wipe attachments
+    // or POS photos after a price-only Square edit.
     if (!forceFull) {
-      snapshot = await enrichSnapshotWithMissingCategories(snapshot, {
+      snapshot = await enrichIncrementalCatalogSnapshot(snapshot, {
         accessToken: conn.accessToken,
         environment,
       });

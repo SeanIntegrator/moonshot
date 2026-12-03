@@ -48,6 +48,17 @@ export interface PosCatalog {
   groupsByPosId: Map<string, PosCatalogModifierGroup>;
   /** Square item ids deleted/archived in this snapshot (sync soft-delete). */
   deletedPosItemIds: string[];
+  /**
+   * Items whose `modifierListInfo` referenced lists missing from this snapshot.
+   * Incremental Search omits unchanged MODIFIER_LIST objects — upsert must not
+   * replace existing POS modifier attachments for these items.
+   */
+  preserveModifierAttachmentsPosItemIds?: string[];
+  /**
+   * Items that still reference IMAGE objects we failed to resolve in this snapshot.
+   * Upsert must not treat that as Square dropping the photo.
+   */
+  preservePosImagePosItemIds?: string[];
   fetchedAt: string;
 }
 

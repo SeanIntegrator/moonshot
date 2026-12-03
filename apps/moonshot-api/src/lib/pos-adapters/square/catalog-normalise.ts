@@ -139,6 +139,8 @@ export function normaliseSquareCatalog(
   const usedKeys = new Set<string>();
   const items: NormalisedMenuItem[] = [];
   const deletedPosItemIds: string[] = [];
+  const preserveModifierAttachmentsPosItemIds: string[] = [];
+  const preservePosImagePosItemIds: string[] = [];
 
   for (const itemObj of snapshot.items) {
     const data = itemObj.itemData;
@@ -195,10 +197,16 @@ export function normaliseSquareCatalog(
     });
 
     const itemGroups: NormalisedModifierGroup[] = [];
+    const unresolvedModifierListIds: string[] = [];
     for (const info of listInfos) {
       if (info.enabled === false) continue;
-      const base = groupsByPosId.get(info.modifierListId);
-      if (!base) continue;
+      const listId = info.modifierListId?.trim();
+      if (!listId) continue;
+      const base = groupsByPosId.get(listId);
+      if (!base) {
+        unresolvedModifierListIds.push(listId);
+        continue;
+      }
 
       // Per-item hidden override: skip entire list when forced hidden.
       if (info.hiddenFromCustomerOverride === 'YES') continue;
@@ -248,6 +256,18 @@ export function normaliseSquareCatalog(
         break;
       }
     }
+    const posImageUnresolved = imageIds.length > 0 && imageUrl == null;
+    if (itemObj.id && unresolvedModifierListIds.length > 0) {
+      preserveModifierAttachmentsPosItemIds.push(itemObj.id);
+      console.warn('[square-catalog] modifier_lists_missing_from_snapshot', {
+        cafeId,
+        posItemId: itemObj.id,
+        missingListIds: unresolvedModifierListIds,
+      });
+    }
+    if (itemObj.id && posImageUnresolved) {
+      preservePosImagePosItemIds.push(itemObj.id);
+    }
 
     items.push({
       id: randomUUID(),
@@ -295,6 +315,8 @@ export function normaliseSquareCatalog(
     items,
     groupsByPosId,
     deletedPosItemIds,
+    preserveModifierAttachmentsPosItemIds,
+    preservePosImagePosItemIds,
     fetchedAt: new Date().toISOString(),
   };
 }

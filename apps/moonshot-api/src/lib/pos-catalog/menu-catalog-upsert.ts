@@ -95,6 +95,12 @@ export async function upsertPosCatalog(
       itemSort: itemSort++,
       dbGroupIdByPosId,
       mode,
+      preserveModifierAttachments: Boolean(
+        item.posItemId && catalog.preserveModifierAttachmentsPosItemIds?.includes(item.posItemId),
+      ),
+      preservePosImage: Boolean(
+        item.posItemId && catalog.preservePosImagePosItemIds?.includes(item.posItemId),
+      ),
     });
     upsertedItems += 1;
   }
@@ -357,6 +363,8 @@ async function upsertCatalogItem(
     itemSort: number;
     dbGroupIdByPosId: Map<string, string>;
     mode: CatalogUpsertMode;
+    preserveModifierAttachments?: boolean;
+    preservePosImage?: boolean;
   },
 ): Promise<'created' | 'updated'> {
   const { cafeId, item } = args;
@@ -391,7 +399,7 @@ async function upsertCatalogItem(
     const menuItemId = existingRow.id;
     const hasArchetype = existingRow.archetype != null;
 
-    if (image.writeImage) {
+    if (image.writeImage && !args.preservePosImage) {
       await client.query(
         `UPDATE menu_items SET
            name = $1, description = $2, price_minor = $3, currency = $4,
@@ -435,28 +443,32 @@ async function upsertCatalogItem(
       );
     }
 
-    // Preserve Moonshot-only attachments only when admin assigned an archetype.
-    let attachedIds = [...squareGroupIds];
-    if (hasArchetype) {
-      const { rows: attached } = await client.query<{
-        modifier_group_id: string;
-        pos_group_id: string | null;
-      }>(
-        `SELECT mig.modifier_group_id, mg.pos_group_id
-         FROM menu_item_modifier_groups mig
-         JOIN modifier_groups mg ON mg.id = mig.modifier_group_id
-         WHERE mig.menu_item_id = $1`,
-        [menuItemId],
-      );
-      const prepIds = attached
-        .filter((r) => r.pos_group_id == null)
-        .map((r) => r.modifier_group_id);
-      attachedIds = [
-        ...squareGroupIds,
-        ...prepIds.filter((id) => !squareGroupIds.includes(id)),
-      ];
+    // Incremental Search often omits unchanged MODIFIER_LIST objects. Replacing
+    // attachments with the unresolved (empty) set would wipe milk/syrup options.
+    if (!args.preserveModifierAttachments) {
+      // Preserve Moonshot-only attachments only when admin assigned an archetype.
+      let attachedIds = [...squareGroupIds];
+      if (hasArchetype) {
+        const { rows: attached } = await client.query<{
+          modifier_group_id: string;
+          pos_group_id: string | null;
+        }>(
+          `SELECT mig.modifier_group_id, mg.pos_group_id
+           FROM menu_item_modifier_groups mig
+           JOIN modifier_groups mg ON mg.id = mig.modifier_group_id
+           WHERE mig.menu_item_id = $1`,
+          [menuItemId],
+        );
+        const prepIds = attached
+          .filter((r) => r.pos_group_id == null)
+          .map((r) => r.modifier_group_id);
+        attachedIds = [
+          ...squareGroupIds,
+          ...prepIds.filter((id) => !squareGroupIds.includes(id)),
+        ];
+      }
+      await setMenuItemModifierGroups(client, menuItemId, attachedIds);
     }
-    await setMenuItemModifierGroups(client, menuItemId, attachedIds);
     return 'updated';
   }
 
