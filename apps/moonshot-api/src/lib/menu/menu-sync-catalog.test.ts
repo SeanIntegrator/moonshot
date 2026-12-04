@@ -225,6 +225,35 @@ describe('syncNormalisedMenuCatalog', () => {
     expect(update?.sql).not.toContain('image_url');
   });
 
+  it('does not re-enable an admin-86d item when Square still lists it as live', async () => {
+    const calls: { sql: string; params?: unknown[] }[] = [];
+    const client = createClient((sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes('drink_archetype_config') && sql.startsWith('SELECT')) {
+        return { rows: [{ drink_archetype_config: {} }] };
+      }
+      if (sql.includes('FROM menu_items WHERE cafe_id') && sql.includes('pos_item_id')) {
+        return { rows: [existingItemRow()] };
+      }
+      if (sql.includes('MAX(sort_order)')) return { rows: [{ max: 0 }] };
+      if (sql.includes('FROM menu_sections') && sql.includes('kind =')) return { rows: [] };
+      if (sql.includes('SELECT kds_config')) return { rows: [{ kds_config: {} }] };
+      return { rows: [] };
+    });
+
+    await syncNormalisedMenuCatalog(
+      client as never,
+      'cafe-1',
+      catalog([item({ isAvailable: true, imageUrl: 'https://square-cdn.example/soup.jpg' })]),
+    );
+
+    const updates = calls.filter((c) => c.sql.includes('UPDATE menu_items SET'));
+    expect(updates.length).toBeGreaterThan(0);
+    for (const update of updates) {
+      expect(update.sql).not.toContain('is_available');
+    }
+  });
+
   it('soft-deletes items listed in deletedPosItemIds', async () => {
     const client = createClient((sql) => {
       if (sql.includes('drink_archetype_config') && sql.startsWith('SELECT')) {

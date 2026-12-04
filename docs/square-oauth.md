@@ -115,7 +115,7 @@ Set the same `CRON_SECRET` on the API service and the cron caller. Optional head
 
 ### Catalog sync (Square → Moonshot)
 
-Square is source of truth for items, prices, **category hierarchy**, modifier lists, availability, and **images**. Moonshot Flow prep groups (shots, beans, milk temp/texture, ice, toppings) are **opt-in** via admin drink types — never auto-attached on import/sync.
+Square is source of truth for items, prices, **category hierarchy**, modifier lists, and **images**. Moonshot keeps Stock / menu-editor `is_available` 86 on existing rows (POS archive/delete still soft-hides). Moonshot Flow prep groups (shots, beans, milk temp/texture, ice, toppings) are **opt-in** via admin drink types — never auto-attached on import/sync.
 
 1. `catalog.version.updated` enqueues a **debounced** (~45s) sync per café.
 2. Incremental `SearchCatalogObjects(begin_time=cursor)` (or full List on first sync / Admin force).

@@ -30,10 +30,11 @@ A Lightspeed adapter produces the same `PosCatalog` and reuses the upsert — no
 
 | Source | What it owns |
 |--------|----------------|
-| POS catalogue | Items (name, price, sizes/variations, category tree, availability), modifier lists with POS names, images |
+| POS catalogue | Items (name, price, sizes/variations, category tree), modifier lists with POS names, images. Deletions/archives soft-hide via `deletedPosItemIds`. |
+| Moonshot Stock | `menu_items.is_available` 86 on existing rows (food Stock + menu editor). Drink modifier 86 lives in `modifier_option_availability` so catalog rewrite cannot restore stock. |
 | Moonshot (opt-in) | Flow prep groups the POS cannot express: Shots, Beans, Milk Temperature, Milk Texture, Ice Level, Toppings — attached **only** when an admin assigns a drink archetype |
 
-**On sync upsert:** POS wins for `name`, `description`, `price_minor`, `currency`, `category`, `sizes`, POS-linked modifier attachments, `is_available`, and `image_url` when the POS supplies a photo (`image_source = pos`). Soft-delete sets `is_available = false`.
+**On sync upsert:** POS wins for `name`, `description`, `price_minor`, `currency`, `category`, `sizes`, POS-linked modifier attachments, and `image_url` when the POS supplies a photo (`image_source = pos`). Existing `is_available` is left alone so a Stock 86 is not undone by the next `catalog.version.updated`. Soft-delete (`deletedPosItemIds`) still sets `is_available = false`. New POS items insert with the snapshot availability.
 
 **Default template photos:** when the POS has no photo, the item name exactly matches a Moonshot template drink (trim + case-insensitive), `use_default_image` is true (default), and menu image storage is configured, sync sets `image_url` to the shared `template/drinks/{key}.webp` URL and `image_source = template`. Legacy café uploads (`image_source = upload`) are never overwritten when the POS has no photo. Admins cannot replace POS item photos in Moonshot — change the image in Square, then sync (see [menu-images.md](./menu-images.md)).
 

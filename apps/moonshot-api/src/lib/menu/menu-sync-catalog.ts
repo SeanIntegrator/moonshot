@@ -18,8 +18,9 @@ export type SyncCatalogResult = {
 
 /**
  * Upsert Square/POS catalogue deltas.
- * POS owns name/price/category/sizes/modifier lists/images/availability;
- * Moonshot Flow prep attachments survive only when archetype is set.
+ * POS owns name/price/category/sizes/modifier lists/images;
+ * Moonshot keeps existing `is_available` (Stock 86) and Flow prep attachments
+ * when archetype is set. POS deletions still soft-hide via deletedPosItemIds.
  */
 export async function syncNormalisedMenuCatalog(
   client: PoolClient,

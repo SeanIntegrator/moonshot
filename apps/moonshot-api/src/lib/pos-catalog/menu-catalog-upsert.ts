@@ -3,8 +3,10 @@
  * Square / Lightspeed adapters produce a PosCatalog; this module writes it.
  *
  * Ownership:
- * - POS owns: items, prices, sizes, categories, POS modifier lists, images, availability
- * - Moonshot owns: Flow prep attachments only when menu_items.archetype is explicitly set
+ * - POS owns: items, prices, sizes, categories, POS modifier lists, images
+ * - Moonshot owns: `is_available` 86 (Stock / menu editor) on existing rows, and
+ *   Flow prep attachments only when menu_items.archetype is explicitly set
+ * - POS deletions still soft-hide via `deletedPosItemIds` (`is_available = false`)
  */
 
 import { randomUUID } from 'node:crypto';
@@ -391,13 +393,17 @@ async function upsertCatalogItem(
     const menuItemId = existingRow.id;
     const hasArchetype = existingRow.archetype != null;
 
+    // Do not write is_available on update. Stock / menu-editor 86 uses that
+    // column; a live POS snapshot always has isAvailable true, so copying it
+    // would put 86'd food (and hidden drinks) back on the customer menu.
+    // POS archive/delete still soft-hides via deletedPosItemIds.
     if (image.writeImage) {
       await client.query(
         `UPDATE menu_items SET
            name = $1, description = $2, price_minor = $3, currency = $4,
            category = $5, subcategory = $6, sizes = $7::jsonb,
-           image_url = $8, image_source = $9, is_available = $10, synced_at = NOW()
-         WHERE id = $11 AND cafe_id = $12`,
+           image_url = $8, image_source = $9, synced_at = NOW()
+         WHERE id = $10 AND cafe_id = $11`,
         [
           item.name,
           item.description,
@@ -408,7 +414,6 @@ async function upsertCatalogItem(
           JSON.stringify(item.sizes),
           image.imageUrl,
           image.imageSource,
-          item.isAvailable !== false,
           menuItemId,
           cafeId,
         ],
@@ -418,8 +423,8 @@ async function upsertCatalogItem(
         `UPDATE menu_items SET
            name = $1, description = $2, price_minor = $3, currency = $4,
            category = $5, subcategory = $6, sizes = $7::jsonb,
-           is_available = $8, synced_at = NOW()
-         WHERE id = $9 AND cafe_id = $10`,
+           synced_at = NOW()
+         WHERE id = $8 AND cafe_id = $9`,
         [
           item.name,
           item.description,
@@ -428,7 +433,6 @@ async function upsertCatalogItem(
           item.category,
           item.subcategory,
           JSON.stringify(item.sizes),
-          item.isAvailable !== false,
           menuItemId,
           cafeId,
         ],
