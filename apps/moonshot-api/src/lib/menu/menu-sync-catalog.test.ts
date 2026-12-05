@@ -225,6 +225,76 @@ describe('syncNormalisedMenuCatalog', () => {
     expect(update?.sql).not.toContain('image_url');
   });
 
+  it('reclaims a disconnected item by name instead of inserting a duplicate', async () => {
+    const calls: { sql: string; params?: unknown[] }[] = [];
+    const client = createClient((sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes('drink_archetype_config') && sql.startsWith('SELECT')) {
+        return { rows: [{ drink_archetype_config: {} }] };
+      }
+      if (sql.includes('FROM menu_items WHERE cafe_id') && sql.includes('pos_item_id =')) {
+        return { rows: [] };
+      }
+      if (sql.includes('pos_item_id IS NULL') && sql.includes('AND name =')) {
+        return { rows: [existingItemRow({ id: 'mi-detached' })] };
+      }
+      if (sql.includes('MAX(sort_order)')) return { rows: [{ max: 0 }] };
+      if (sql.includes('FROM menu_sections') && sql.includes('kind =')) return { rows: [] };
+      if (sql.includes('SELECT kds_config')) return { rows: [{ kds_config: {} }] };
+      return { rows: [] };
+    });
+
+    const result = await syncNormalisedMenuCatalog(
+      client as never,
+      'cafe-1',
+      catalog([item({ imageUrl: 'https://square-cdn.example/latte.jpg' })]),
+    );
+
+    expect(result.upsertedItems).toBe(1);
+    expect(calls.some((c) => c.sql.includes('INSERT INTO menu_items'))).toBe(false);
+    const update = calls.find((c) => c.sql.includes('UPDATE menu_items SET'));
+    expect(update?.sql).toContain('pos_item_id = $1');
+    expect(update?.params?.[0]).toBe('ITEM_LATTE');
+    expect(update?.params).toEqual(expect.arrayContaining(['mi-detached', 'cafe-1']));
+
+    const { setMenuItemModifierGroups } = await import('./menu-modifier-library.js');
+    expect(setMenuItemModifierGroups).toHaveBeenCalledWith(expect.anything(), 'mi-detached', []);
+  });
+
+  it('inserts when no live or detached row matches the Square item', async () => {
+    const calls: { sql: string; params?: unknown[] }[] = [];
+    const client = createClient((sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes('drink_archetype_config') && sql.startsWith('SELECT')) {
+        return { rows: [{ drink_archetype_config: {} }] };
+      }
+      if (sql.includes('FROM menu_items WHERE cafe_id') && sql.includes('pos_item_id =')) {
+        return { rows: [] };
+      }
+      if (sql.includes('pos_item_id IS NULL') && sql.includes('AND name =')) {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO menu_items')) {
+        return { rows: [{ id: 'mi-new' }] };
+      }
+      if (sql.includes('MAX(sort_order)')) return { rows: [{ max: 4 }] };
+      if (sql.includes('FROM menu_sections') && sql.includes('kind =')) return { rows: [] };
+      if (sql.includes('SELECT kds_config')) return { rows: [{ kds_config: {} }] };
+      return { rows: [] };
+    });
+
+    const result = await syncNormalisedMenuCatalog(
+      client as never,
+      'cafe-1',
+      catalog([item({ name: 'Brand New Drink', posItemId: 'ITEM_NEW' })]),
+    );
+
+    expect(result.upsertedItems).toBe(1);
+    const insert = calls.find((c) => c.sql.includes('INSERT INTO menu_items'));
+    expect(insert).toBeTruthy();
+    expect(insert?.params).toEqual(expect.arrayContaining(['ITEM_NEW', 'Brand New Drink', 'cafe-1']));
+  });
+
   it('soft-deletes items listed in deletedPosItemIds', async () => {
     const client = createClient((sql) => {
       if (sql.includes('drink_archetype_config') && sql.startsWith('SELECT')) {

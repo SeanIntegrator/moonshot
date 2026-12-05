@@ -5,6 +5,10 @@
  * Ownership:
  * - POS owns: items, prices, sizes, categories, POS modifier lists, images, availability
  * - Moonshot owns: Flow prep attachments only when menu_items.archetype is explicitly set
+ *
+ * Disconnect nulls pos_item_id so Admin can edit locally. Groups rematch by name
+ * and sections by key; item upsert rematches a detached row by name and
+ * re-attaches the POS id instead of inserting a duplicate.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -372,6 +376,27 @@ async function upsertCatalogItem(
     [cafeId, item.posItemId],
   );
 
+  let existingRow = existing.rows[0] ?? null;
+  if (!existingRow) {
+    // After Square disconnect, pos_item_id is NULL. Prefer the same category
+    // (two "Latte"s in different sections) then the most recently synced row.
+    const detached = await client.query<{
+      id: string;
+      archetype: string | null;
+      image_url: string | null;
+      image_source: string | null;
+      use_default_image: boolean;
+    }>(
+      `SELECT id, archetype, image_url, image_source, use_default_image
+       FROM menu_items
+       WHERE cafe_id = $1 AND pos_item_id IS NULL AND name = $2
+       ORDER BY (category = $3) DESC, synced_at DESC NULLS LAST, created_at ASC
+       LIMIT 1`,
+      [cafeId, item.name, item.category],
+    );
+    existingRow = detached.rows[0] ?? null;
+  }
+
   const squareGroupIds: string[] = [];
   for (const g of item.modifierGroups) {
     const dbId = args.dbGroupIdByPosId.get(g.id);
@@ -379,7 +404,6 @@ async function upsertCatalogItem(
   }
 
   const publicBaseUrl = readMenuImageStorageConfig()?.publicBaseUrl ?? null;
-  const existingRow = existing.rows[0] ?? null;
   const image = resolvePosCatalogItemImage({
     posImageUrl: item.imageUrl,
     itemName: item.name,
@@ -394,11 +418,12 @@ async function upsertCatalogItem(
     if (image.writeImage) {
       await client.query(
         `UPDATE menu_items SET
-           name = $1, description = $2, price_minor = $3, currency = $4,
-           category = $5, subcategory = $6, sizes = $7::jsonb,
-           image_url = $8, image_source = $9, is_available = $10, synced_at = NOW()
-         WHERE id = $11 AND cafe_id = $12`,
+           pos_item_id = $1, name = $2, description = $3, price_minor = $4, currency = $5,
+           category = $6, subcategory = $7, sizes = $8::jsonb,
+           image_url = $9, image_source = $10, is_available = $11, synced_at = NOW()
+         WHERE id = $12 AND cafe_id = $13`,
         [
+          item.posItemId,
           item.name,
           item.description,
           item.priceMinor,
@@ -416,11 +441,12 @@ async function upsertCatalogItem(
     } else {
       await client.query(
         `UPDATE menu_items SET
-           name = $1, description = $2, price_minor = $3, currency = $4,
-           category = $5, subcategory = $6, sizes = $7::jsonb,
-           is_available = $8, synced_at = NOW()
-         WHERE id = $9 AND cafe_id = $10`,
+           pos_item_id = $1, name = $2, description = $3, price_minor = $4, currency = $5,
+           category = $6, subcategory = $7, sizes = $8::jsonb,
+           is_available = $9, synced_at = NOW()
+         WHERE id = $10 AND cafe_id = $11`,
         [
+          item.posItemId,
           item.name,
           item.description,
           item.priceMinor,

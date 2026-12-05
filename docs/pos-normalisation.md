@@ -35,6 +35,8 @@ A Lightspeed adapter produces the same `PosCatalog` and reuses the upsert — no
 
 **On sync upsert:** POS wins for `name`, `description`, `price_minor`, `currency`, `category`, `sizes`, POS-linked modifier attachments, `is_available`, and `image_url` when the POS supplies a photo (`image_source = pos`). Soft-delete sets `is_available = false`.
 
+**Disconnect then reconnect:** `POST /disconnect` nulls `pos_item_id` / `pos_group_id` / `pos_category_id` so the imported snapshot is locally editable. Groups rematch by name and sections by key. Item upsert rematches a detached row (`pos_item_id IS NULL`) by name (preferring the same category, then the most recently synced row) and re-attaches the Square id — otherwise the next full sync would INSERT a second copy of every item.
+
 **Default template photos:** when the POS has no photo, the item name exactly matches a Moonshot template drink (trim + case-insensitive), `use_default_image` is true (default), and menu image storage is configured, sync sets `image_url` to the shared `template/drinks/{key}.webp` URL and `image_source = template`. Legacy café uploads (`image_source = upload`) are never overwritten when the POS has no photo. Admins cannot replace POS item photos in Moonshot — change the image in Square, then sync (see [menu-images.md](./menu-images.md)).
 
 **Moonshot prep preservation:** attachments with `pos_group_id IS NULL` survive a sync **only when `menu_items.archetype IS NOT NULL`** (admin deliberately opted in). Otherwise Square's list is the whole picture — no auto-inferred prep.
