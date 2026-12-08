@@ -55,7 +55,9 @@ Keys are generated from labels (`slugifyMenuSectionKey`) but **matched on `pos_c
 
 `menu_sections.kind` (`drink` | `food` | `unclassified`) drives KDS food/drink split and loyalty pastry matching via `cafes.kds_config.foodSectionKeys`.
 
-**Square convention (no name inference):** nest categories under parents literally named **Food**, **Drink**, or **Drinks**. Children inherit that kind. Categories outside those trees stay `unclassified` until the Square tree is fixed and re-synced.
+**On existing sections:** POS sync updates label / sort / `pos_category_id` only. Moonshot keeps `enabled` (admin hide — order-ahead filters `section.enabled`) and `kind` (admin food vs drink). Square snapshots always send `enabled: true` and an inferred kind, so copying them would un-hide a disabled category and undo food classification after `catalog.version.updated` or the daily cron. New sections still insert with the snapshot values.
+
+**Square convention (no name inference):** nest categories under parents literally named **Food**, **Drink**, or **Drinks**. Children inherit that kind on **first insert**. Categories outside those trees stay `unclassified` until an admin sets `kind` (or the Square tree is fixed before the section exists in Moonshot).
 
 ## Modifiers
 

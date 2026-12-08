@@ -156,8 +156,11 @@ async function seedArchetypeConfigIfEmpty(client: PoolClient, cafeId: string): P
 
 /**
  * Upsert POS sections by pos_category_id (preferred) or key.
- * Does not overwrite admin-edited `kind` once set for an existing row.
- * Does not call ensureSystemMenuSections — POS cafés own their registry.
+ * Existing rows: POS owns label/sort/pos id. Moonshot owns `enabled` (admin
+ * hide) and `kind` (food vs drink) — Square snapshots always send enabled=true
+ * and inferred kind, so copying them would un-hide sections and undo admin
+ * food classification after any catalog.version.updated / daily cron.
+ * New rows take the POS values. Does not call ensureSystemMenuSections.
  */
 export async function upsertPosSections(
   client: PoolClient,
@@ -177,17 +180,15 @@ export async function upsertPosSections(
       );
       if (byPos.rows[0]) {
         rowId = byPos.rows[0].id;
-        // Keep existing key (rename-stable); update label/enabled/sort/pos id.
+        // Keep existing key (rename-stable); do not stomp enabled/kind.
         await client.query(
           `UPDATE menu_sections
-           SET label = $1, enabled = $2, sort_order = $3, pos_category_id = $4, kind = $5, updated_at = NOW()
-           WHERE id = $6 AND cafe_id = $7`,
+           SET label = $1, sort_order = $2, pos_category_id = $3, updated_at = NOW()
+           WHERE id = $4 AND cafe_id = $5`,
           [
             section.label,
-            section.enabled,
             section.sortOrder,
             section.posCategoryId,
-            section.kind,
             rowId,
             cafeId,
           ],
@@ -206,17 +207,14 @@ export async function upsertPosSections(
       rowId = byKey.rows[0].id;
       await client.query(
         `UPDATE menu_sections
-         SET label = $1, enabled = $2, sort_order = $3,
-             pos_category_id = COALESCE($4, pos_category_id),
-             kind = $5,
+         SET label = $1, sort_order = $2,
+             pos_category_id = COALESCE($3, pos_category_id),
              updated_at = NOW()
-         WHERE id = $6 AND cafe_id = $7`,
+         WHERE id = $4 AND cafe_id = $5`,
         [
           section.label,
-          section.enabled,
           section.sortOrder,
           section.posCategoryId,
-          section.kind,
           rowId,
           cafeId,
         ],
