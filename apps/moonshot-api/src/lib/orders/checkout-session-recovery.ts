@@ -10,6 +10,7 @@ import {
   confirmOrderPaidFromStripeCheckout,
   findOrderByStripeCheckoutSessionForCafe,
 } from './order-checkout.js';
+import { stripeCheckoutSessionReadyToFulfill } from '../stripe-checkout-fulfillment.js';
 
 function paymentIntentIdFromSession(
   paymentIntent: string | { id: string } | null | undefined,
@@ -58,7 +59,8 @@ export async function recoverOrderFromStripeCheckoutSession(params: {
     return order;
   }
 
-  if (session.payment_status !== 'paid' || session.amount_total == null) {
+  // 100% loyalty coupons complete as no_payment_required with amount_total 0.
+  if (!stripeCheckoutSessionReadyToFulfill(session)) {
     return order;
   }
 
@@ -81,7 +83,7 @@ export async function recoverOrderFromStripeCheckoutSession(params: {
     cafeId,
     stripeSessionId: session.id,
     paymentIntentId: paymentIntentIdFromSession(session.payment_intent),
-    amountMinor: session.amount_total,
+    amountMinor: session.amount_total ?? 0,
     currency: (session.currency ?? order.currency).toUpperCase(),
     redeemRewardId: session.metadata?.moonshot_redeem_reward_id ?? null,
     userId: order.customerId,

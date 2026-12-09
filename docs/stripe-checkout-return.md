@@ -59,6 +59,8 @@ sequenceDiagram
 3. **Confirmation** (either path, idempotent):
    - **`checkout.session.completed`** webhook → `confirmOrderPaidFromStripeCheckout` → **`kds:order:new`** + ETA recompute.
    - **Return URL** → `GET /api/v1/orders/checkout-session/:sessionId` → `recoverOrderFromStripeCheckoutSession` retrieves the session from Stripe when still pending and confirms the same way.
+
+   A 100% loyalty coupon (single free drink) completes Checkout with **`payment_status: no_payment_required`** and **`amount_total: 0`** — no PaymentIntent. Both paths treat that the same as **`paid`** (`stripeCheckoutSessionReadyToFulfill`). Gating on `paid` alone left the order `pending` and off the KDS.
 4. Order-ahead **`CheckoutRestore`** confirms the session, **clears the cart** (sessionStorage), then navigates to **`/orders/:id/confirmed`**.
 
 The cart is persisted in **`sessionStorage`** keyed by café slug so a Stripe cancel return to `/checkout` keeps lines; success clears it to avoid duplicate orders.

@@ -13,6 +13,7 @@ import {
 import { getStripeOrNull } from '../lib/payments/stripe-client.js';
 import { confirmOrderPaidFromStripeCheckout } from '../lib/orders/order-checkout.js';
 import { notifyOrderReadyForKitchen } from '../lib/orders/order-lifecycle-notify.js';
+import { stripeCheckoutSessionReadyToFulfill } from '../lib/stripe-checkout-fulfillment.js';
 
 export async function handleStripeWebhook(req: Request, res: Response): Promise<void> {
   const stripe = getStripeOrNull();
@@ -57,11 +58,12 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object as Stripe.Checkout.Session;
-        if (session.payment_status !== 'paid') break;
+        // 100% loyalty coupons complete as no_payment_required with amount_total 0.
+        if (!stripeCheckoutSessionReadyToFulfill(session)) break;
         const orderId = session.metadata?.moonshot_order_id;
         const cafeId = session.metadata?.moonshot_cafe_id;
         const redeemRewardId = session.metadata?.moonshot_redeem_reward_id ?? null;
-        if (!orderId || !cafeId || session.amount_total == null) break;
+        if (!orderId || !cafeId) break;
 
         const currency = (session.currency ?? 'gbp').toUpperCase();
         const pi =
@@ -82,7 +84,7 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
           cafeId,
           stripeSessionId: session.id,
           paymentIntentId: pi,
-          amountMinor: session.amount_total,
+          amountMinor: session.amount_total ?? 0,
           currency,
           redeemRewardId,
           userId,

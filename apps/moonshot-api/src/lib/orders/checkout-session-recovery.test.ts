@@ -160,4 +160,47 @@ describe('recoverOrderFromStripeCheckoutSession', () => {
     expect(confirmOrderPaidFromStripeCheckout).not.toHaveBeenCalled();
     expect(emitKdsServerToClient).not.toHaveBeenCalled();
   });
+
+  it('confirms a 100% loyalty coupon session (no_payment_required, £0)', async () => {
+    const pending = mockPendingOrder({ totalMinor: 0 });
+    const confirmed = mockPendingOrder({
+      totalMinor: 0,
+      status: 'confirmed',
+      paymentStatus: 'paid',
+    });
+    findOrderByStripeCheckoutSessionForCafe.mockResolvedValue(pending);
+    retrieveStripeCheckoutSession.mockResolvedValue({
+      id: 'cs_test_free',
+      payment_status: 'no_payment_required',
+      amount_total: 0,
+      status: 'complete',
+      currency: 'gbp',
+      payment_intent: null,
+      metadata: {
+        moonshot_order_id: 'order-1',
+        moonshot_cafe_id: 'cafe-1',
+        moonshot_redeem_reward_id: 'reward-1',
+      },
+    });
+    confirmOrderPaidFromStripeCheckout.mockResolvedValue(confirmed);
+
+    const result = await recoverOrderFromStripeCheckoutSession({
+      sessionId: 'cs_test_free',
+      cafeId: 'cafe-1',
+    });
+
+    expect(confirmOrderPaidFromStripeCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: 'order-1',
+        amountMinor: 0,
+        redeemRewardId: 'reward-1',
+        paymentIntentId: null,
+      }),
+    );
+    expect(emitKdsServerToClient).toHaveBeenCalledWith('cafe-1', {
+      type: 'kds:order:new',
+      order: confirmed,
+    });
+    expect(result).toBe(confirmed);
+  });
 });
