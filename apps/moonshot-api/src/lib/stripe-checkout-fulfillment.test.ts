@@ -27,6 +27,13 @@ describe('stripeCheckoutSessionReadyToFulfill', () => {
       stripeCheckoutSessionReadyToFulfill({
         payment_status: 'unpaid',
         amount_total: 350,
+        status: 'complete',
+      }),
+    ).toBe(false);
+    expect(
+      stripeCheckoutSessionReadyToFulfill({
+        payment_status: 'unpaid',
+        amount_total: 350,
         status: 'open',
       }),
     ).toBe(false);
