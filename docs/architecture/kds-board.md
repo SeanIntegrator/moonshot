@@ -154,14 +154,16 @@ If Square retrieve fails after three attempts, ingress persists `detailsPending:
 
 ## Open-board window
 
-`GET /kds/orders` and `POST /kds/orders/recall-last` only consider rows from the last **16 hours** (`board_opened_at` / `completed_at`).
+`GET /kds/orders` and `POST /kds/orders/recall-last` only consider rows from the last **16 hours** (board clock / `completed_at`).
+
+The board clock is `GREATEST(board_opened_at, requested_pickup_not_before)`. Place/recall time is the default; a customer who picked a later slot (admin `maxPickupMinutes` allows up to 24h) does not age out from checkout time, or the 16h sweep would cancel a paid tomorrow-morning order overnight.
 
 Stale never-completed tickets (`pending` / `confirmed` / `preparing` / `ready`) are **auto-cancelled** with `cancel_reason = auto_expire` by:
 
 1. `POST /internal/orders/expire-stale` (Railway cron, recommended hourly)
 2. On-read when listing KDS open orders (café-bound KDS JWT)
 
-Customer `GET /orders/me` only lists the caller's rows — it must not run the café-wide sweep (customer JWTs are not café-bound; `X-Cafe-Slug` is chosen by the client). Age is measured from `board_opened_at` (defaults to place time; **recall sets it to now**) so a remade ticket whose original `created_at` is older than 16h is not immediately auto-cancelled. Specific-id recall and the Recent orders dialog (`LIMIT 20`) are not clock-bounded.
+Customer `GET /orders/me` only lists the caller's rows — it must not run the café-wide sweep (customer JWTs are not café-bound; `X-Cafe-Slug` is chosen by the client). Age is measured from the board clock (`board_opened_at` defaults to place time; **recall sets it to now**) so a remade ticket whose original `created_at` is older than 16h is not immediately auto-cancelled. Specific-id recall and the Recent orders dialog (`LIMIT 20`) are not clock-bounded.
 
 Pending recalls are `isProtected` in `orders-store` so a poll between the optimistic insert and the server response cannot delete the card. The same hook covers dismissing cards (collapse animation).
 

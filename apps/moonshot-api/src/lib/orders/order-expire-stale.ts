@@ -1,6 +1,7 @@
 /**
  * Auto-expire open orders that have aged past the KDS board window.
- * Age is measured from `board_opened_at` (place time, or recall time after a remake).
+ * Age is measured from {@link kdsBoardClockSql} (place/recall time, or requested
+ * pickup when the customer ordered further ahead than the 16h window).
  * Never-completed tickets become `cancelled` with `cancel_reason = auto_expire`
  * so order-ahead and KDS stay in sync (KDS already hid them via list filter).
  */
@@ -11,6 +12,7 @@ import type { OrderRowDb } from '../order-map.js';
 import {
   CUSTOMER_ACTIVE_STATUSES,
   KDS_OPEN_MAX_AGE_HOURS,
+  kdsBoardClockSql,
   ORDER_SELECT_COLUMNS,
 } from './order-constants.js';
 import {
@@ -28,7 +30,7 @@ export type ExpireStaleOpenOrdersResult = {
 type Db = Pool | PoolClient;
 
 /**
- * Cancel active orders whose `board_opened_at` is older than {@link KDS_OPEN_MAX_AGE_HOURS}.
+ * Cancel active orders whose board clock is older than {@link KDS_OPEN_MAX_AGE_HOURS}.
  * Optional `cafeId` scopes the sweep (KDS list); omit for cron.
  * Do not call from customer routes — JWTs are not café-bound.
  * Recall resets `board_opened_at` so remakes get a fresh window without rewriting place time.
@@ -42,6 +44,7 @@ export async function expireStaleOpenOrders(params?: {
   const maxAgeHours = params?.maxAgeHours ?? KDS_OPEN_MAX_AGE_HOURS;
   const cafeId = params?.cafeId;
 
+  const boardClock = kdsBoardClockSql();
   const sql = cafeId
     ? `UPDATE orders
        SET status = 'cancelled',
@@ -49,14 +52,14 @@ export async function expireStaleOpenOrders(params?: {
            updated_at = NOW()
        WHERE cafe_id = $1
          AND status = ANY($2::text[])
-         AND board_opened_at <= NOW() - ($3 * INTERVAL '1 hour')
+         AND ${boardClock} <= NOW() - ($3 * INTERVAL '1 hour')
        RETURNING ${ORDER_SELECT_COLUMNS}`
     : `UPDATE orders
        SET status = 'cancelled',
            cancel_reason = $3,
            updated_at = NOW()
        WHERE status = ANY($1::text[])
-         AND board_opened_at <= NOW() - ($2 * INTERVAL '1 hour')
+         AND ${boardClock} <= NOW() - ($2 * INTERVAL '1 hour')
        RETURNING ${ORDER_SELECT_COLUMNS}`;
 
   const reason: OrderCancelReason = 'auto_expire';

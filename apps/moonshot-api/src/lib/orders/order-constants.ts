@@ -10,8 +10,18 @@ export const ORDER_TYPES: OrderType[] = ['takeaway', 'eat_in'];
 /** Orders visible on KDS board before completion */
 export const KDS_OPEN_ORDER_STATUSES = ['confirmed', 'preparing', 'ready'] as const;
 
-/** Open tickets older than this (by `board_opened_at`) leave the live board / recall-last and are auto-cancelled. */
+/** Open tickets older than this leave the live board / recall-last and are auto-cancelled. */
 export const KDS_OPEN_MAX_AGE_HOURS = 16;
+
+/**
+ * Clock for the live-board window and FIFO position.
+ * Delayed pickups must age from `requested_pickup_not_before`, not place time:
+ * admin `maxPickupMinutes` allows up to 24h, which is longer than {@link KDS_OPEN_MAX_AGE_HOURS}.
+ */
+export function kdsBoardClockSql(tableAlias?: string): string {
+  const col = tableAlias ? `${tableAlias}.` : '';
+  return `GREATEST(${col}board_opened_at, COALESCE(${col}requested_pickup_not_before, ${col}board_opened_at))`;
+}
 
 /** Alias — same open statuses that can be marked Done on the KDS. */
 export const COMPLETABLE_STATUSES = KDS_OPEN_ORDER_STATUSES;

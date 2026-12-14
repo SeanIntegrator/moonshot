@@ -26,7 +26,7 @@ vi.mock('./order-lifecycle-notify.js', () => ({
   recomputePickupEtasAfterOrderChange,
 }));
 
-import { CUSTOMER_ACTIVE_STATUSES, KDS_OPEN_MAX_AGE_HOURS } from './order-constants.js';
+import { CUSTOMER_ACTIVE_STATUSES, KDS_OPEN_MAX_AGE_HOURS, kdsBoardClockSql } from './order-constants.js';
 import { expireStaleOpenOrders } from './order-expire-stale.js';
 
 const CAFE_A = 'cafe-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -89,7 +89,8 @@ describe('expireStaleOpenOrders', () => {
 
     const [sql, params] = poolQuery.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain("cancel_reason = $3");
-    expect(sql).toContain('board_opened_at <= NOW()');
+    expect(sql).toContain(`${kdsBoardClockSql()} <= NOW()`);
+    expect(sql).toContain('requested_pickup_not_before');
     expect(sql).toContain("$2 * INTERVAL '1 hour'");
     expect(params[0]).toEqual([...CUSTOMER_ACTIVE_STATUSES]);
     expect(params[1]).toBe(KDS_OPEN_MAX_AGE_HOURS);
@@ -111,7 +112,16 @@ describe('expireStaleOpenOrders', () => {
     await expireStaleOpenOrders({ cafeId: CAFE_A });
     const [sql, params] = poolQuery.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain('cafe_id = $1');
+    expect(sql).toContain(`${kdsBoardClockSql()} <= NOW()`);
     expect(params[0]).toBe(CAFE_A);
     expect(params[3]).toBe('auto_expire');
+  });
+
+  it('ages delayed pickups from requested_pickup_not_before, not place time', async () => {
+    poolQuery.mockResolvedValue({ rows: [] });
+    await expireStaleOpenOrders();
+    const [sql] = poolQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain(kdsBoardClockSql());
+    expect(sql).not.toMatch(/AND board_opened_at <= NOW\(\)/);
   });
 });

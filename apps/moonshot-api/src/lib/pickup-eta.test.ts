@@ -24,14 +24,16 @@ describe('recomputePickupEtasForCafe', () => {
     vi.useRealTimers();
   });
 
-  it('walks the open queue in board_opened_at order', async () => {
+  it('walks the open queue in board-clock order (pickup floor)', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     await recomputePickupEtasForCafe({ db: { query } as never, cafeId: 'cafe-1', kdsConfig });
 
     const selectCall = query.mock.calls.find((c) => String(c[0]).includes('FROM orders o')) as
       [string, unknown[]] | undefined;
     expect(selectCall).toBeDefined();
-    expect(selectCall![0]).toContain('ORDER BY o.board_opened_at ASC');
+    expect(selectCall![0]).toContain(
+      'ORDER BY GREATEST(o.board_opened_at, COALESCE(o.requested_pickup_not_before, o.board_opened_at)) ASC',
+    );
     expect(selectCall![0]).toContain('o.board_opened_at');
     expect(selectCall![0]).not.toContain('ORDER BY o.created_at');
   });

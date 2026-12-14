@@ -22,7 +22,7 @@ vi.mock('./order-expire-stale.js', () => ({
   expireStaleOpenOrders: vi.fn().mockResolvedValue({ expired: 0, byCafe: {}, orders: [] }),
 }));
 
-import { KDS_OPEN_MAX_AGE_HOURS } from './order-constants.js';
+import { KDS_OPEN_MAX_AGE_HOURS, kdsBoardClockSql } from './order-constants.js';
 import {
   listOpenOrdersForKds,
   recallCompletedOrderForKds,
@@ -35,14 +35,15 @@ describe('listOpenOrdersForKds', () => {
     normalisedOrdersFromRows.mockResolvedValue([]);
   });
 
-  it('filters open tickets to the last 16 hours by board_opened_at', async () => {
+  it('filters open tickets to the last 16 hours by board clock (pickup floor)', async () => {
     poolQuery.mockResolvedValue({ rows: [] });
     await listOpenOrdersForKds('cafe-1');
     const selectCall = poolQuery.mock.calls.find((c) =>
       String(c[0]).includes('FROM orders'),
     ) as [string, unknown[]] | undefined;
     expect(selectCall).toBeDefined();
-    expect(selectCall![0]).toContain('board_opened_at > NOW()');
+    expect(selectCall![0]).toContain(`${kdsBoardClockSql()} > NOW()`);
+    expect(selectCall![0]).toContain(`ORDER BY ${kdsBoardClockSql()} ASC`);
     expect(selectCall![0]).toContain("$3 * INTERVAL '1 hour'");
     expect(selectCall![1][2]).toBe(KDS_OPEN_MAX_AGE_HOURS);
   });

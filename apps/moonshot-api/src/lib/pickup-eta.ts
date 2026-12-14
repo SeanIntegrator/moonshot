@@ -1,6 +1,6 @@
 import type { KdsConfig } from '@moonshot/types';
 import type { Pool, PoolClient } from 'pg';
-import { KDS_OPEN_ORDER_STATUSES } from './orders/order-constants.js';
+import { KDS_OPEN_ORDER_STATUSES, kdsBoardClockSql } from './orders/order-constants.js';
 import { resolveEtaParams } from './pickup-eta-params.js';
 import { applyPickupNotBeforeFloor } from './requested-pickup.js';
 import { emitKdsServerToClient } from '../realtime/kds-events.js';
@@ -16,9 +16,11 @@ type OpenOrderQtyRow = {
 /**
  * Recompute live pickup ETAs for all open KDS orders in a café.
  *
- * FIFO queue: open orders ordered by board_opened_at ASC so queue depth
- * matches KDS board position. Recall resets board_opened_at, which puts
- * remakes at the back instead of inflating ETAs via the original created_at.
+ * FIFO queue: open orders ordered by the KDS board clock (place/recall time,
+ * or requested pickup when later) so queue depth matches KDS board position.
+ * Recall resets board_opened_at, which puts remakes at the back instead of
+ * inflating ETAs via the original created_at. Delayed pickups sit at their
+ * not-before time so overnight preorders do not age ASAP tickets off the board.
  * For each order j, base FIFO minutes = basePrep + perItem × (sum of
  * quantities in orders ahead).
  * Live ETA = max(FIFO ms, requested_pickup_not_before) so a customer delay
@@ -36,6 +38,7 @@ export async function recomputePickupEtasForCafe(params: {
   const { db, cafeId, kdsConfig } = params;
   const { base, perItem } = resolveEtaParams(kdsConfig);
 
+  const boardClock = kdsBoardClockSql('o');
   const ordersRes = await db.query<OpenOrderQtyRow>(
     `SELECT o.id,
             o.requested_pickup_not_before,
@@ -45,7 +48,7 @@ export async function recomputePickupEtasForCafe(params: {
      LEFT JOIN order_items oi ON oi.order_id = o.id
      WHERE o.cafe_id = $1 AND o.status = ANY($2::text[])
      GROUP BY o.id, o.board_opened_at, o.requested_pickup_not_before, o.eta_mode
-     ORDER BY o.board_opened_at ASC`,
+     ORDER BY ${boardClock} ASC`,
     [cafeId, [...KDS_OPEN_ORDER_STATUSES]],
   );
 

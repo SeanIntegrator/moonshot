@@ -6,6 +6,7 @@ import {
   COMPLETABLE_STATUSES,
   KDS_OPEN_MAX_AGE_HOURS,
   KDS_OPEN_ORDER_STATUSES,
+  kdsBoardClockSql,
   ORDER_SELECT_COLUMNS,
   UUID_RE,
 } from './order-constants.js';
@@ -16,12 +17,13 @@ export async function listOpenOrdersForKds(cafeId: string): Promise<NormalisedOr
   // Persist the same age cut as the list filter so customer apps and ETA stay in sync.
   await expireStaleOpenOrders({ cafeId });
 
+  const boardClock = kdsBoardClockSql();
   const ordersRes = await pool.query<OrderRowDb>(
     `SELECT ${ORDER_SELECT_COLUMNS}
      FROM orders
      WHERE cafe_id = $1 AND status = ANY($2::text[])
-       AND board_opened_at > NOW() - ($3 * INTERVAL '1 hour')
-     ORDER BY board_opened_at ASC`,
+       AND ${boardClock} > NOW() - ($3 * INTERVAL '1 hour')
+     ORDER BY ${boardClock} ASC`,
     [cafeId, [...KDS_OPEN_ORDER_STATUSES], KDS_OPEN_MAX_AGE_HOURS],
   );
 
