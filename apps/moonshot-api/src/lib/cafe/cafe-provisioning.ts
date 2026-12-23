@@ -97,6 +97,41 @@ export class ProvisionCafeError extends Error {
   }
 }
 
+/** Partial unique index — one active admin inbox across all cafés. */
+export const ADMIN_USERS_ACTIVE_EMAIL_UNIQUE = 'admin_users_active_email_lower';
+
+function emailAlreadyTakenError(): ProvisionCafeError {
+  return new ProvisionCafeError('An account with this email already exists', 409, 'CONFLICT');
+}
+
+export function isActiveAdminEmailUniqueViolation(err: unknown): boolean {
+  const pg = err as { code?: string; constraint?: string };
+  if (pg.code !== '23505') return false;
+  const constraint = pg.constraint ?? '';
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    constraint === ADMIN_USERS_ACTIVE_EMAIL_UNIQUE ||
+    message.includes(ADMIN_USERS_ACTIVE_EMAIL_UNIQUE)
+  );
+}
+
+async function insertCafeWithAdminInTransaction(
+  params: ProvisionCafeParams & { cafeSlug: string },
+): Promise<ProvisionCafeResult> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await insertCafeWithAdmin(client, params);
+    await client.query('COMMIT');
+    return result;
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 async function insertCafeWithAdmin(
   client: PoolClient,
   params: ProvisionCafeParams & { cafeSlug: string },
@@ -118,6 +153,14 @@ async function insertCafeWithAdmin(
   }
   if (!params.password || params.password.length < 8) {
     throw new ProvisionCafeError('Password must be at least 8 characters', 400, 'VALIDATION');
+  }
+
+  const taken = await client.query<{ id: string }>(
+    `SELECT id FROM admin_users WHERE lower(trim(email)) = $1 AND is_active = TRUE LIMIT 1`,
+    [email],
+  );
+  if (taken.rows.length > 0) {
+    throw emailAlreadyTakenError();
   }
 
   const timezone = (params.timezone?.trim() || 'Europe/London').slice(0, 64);
@@ -176,7 +219,7 @@ export async function provisionCafe(params: ProvisionCafeParams): Promise<Provis
     [email],
   );
   if (emailCheck.rows.length > 0) {
-    throw new ProvisionCafeError('An account with this email already exists', 409, 'CONFLICT');
+    throw emailAlreadyTakenError();
   }
 
   let cafeSlug: string;
@@ -190,47 +233,35 @@ export async function provisionCafe(params: ProvisionCafeParams): Promise<Provis
     throw err;
   }
 
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    const result = await insertCafeWithAdmin(client, { ...params, cafeSlug });
-    await client.query('COMMIT');
-    return result;
+    return await insertCafeWithAdminInTransaction({ ...params, cafeSlug });
   } catch (err) {
-    await client.query('ROLLBACK');
     if (err instanceof ProvisionCafeError) throw err;
+    // Concurrent register with the same inbox: unique index, not a slug collision.
+    if (isActiveAdminEmailUniqueViolation(err)) {
+      throw emailAlreadyTakenError();
+    }
     const pgErr = err as { code?: string };
     // Race: another signup took the slug between allocate and insert — retry once.
-    if (pgErr.code === '23505') {
-      try {
-        const retrySlug = await allocateCafeSlug(params.cafeName, params.cafeSlug);
-        const retryClient = await pool.connect();
-        try {
-          await retryClient.query('BEGIN');
-          const result = await insertCafeWithAdmin(retryClient, { ...params, cafeSlug: retrySlug });
-          await retryClient.query('COMMIT');
-          return result;
-        } catch (retryErr) {
-          await retryClient.query('ROLLBACK');
-          if (retryErr instanceof ProvisionCafeError) throw retryErr;
-          const retryPg = retryErr as { code?: string };
-          if (retryPg.code === '23505') {
-            throw new ProvisionCafeError('Café URL or email already taken', 409, 'CONFLICT');
-          }
-          throw retryErr;
-        } finally {
-          retryClient.release();
-        }
-      } catch (allocErr) {
-        if (allocErr instanceof CafeSlugAllocationError) {
-          throw new ProvisionCafeError(allocErr.message, allocErr.status, allocErr.code);
-        }
-        throw allocErr;
+    if (pgErr.code !== '23505') throw err;
+
+    try {
+      const retrySlug = await allocateCafeSlug(params.cafeName, params.cafeSlug);
+      return await insertCafeWithAdminInTransaction({ ...params, cafeSlug: retrySlug });
+    } catch (retryErr) {
+      if (retryErr instanceof ProvisionCafeError) throw retryErr;
+      if (isActiveAdminEmailUniqueViolation(retryErr)) {
+        throw emailAlreadyTakenError();
       }
+      if (retryErr instanceof CafeSlugAllocationError) {
+        throw new ProvisionCafeError(retryErr.message, retryErr.status, retryErr.code);
+      }
+      const retryPg = retryErr as { code?: string };
+      if (retryPg.code === '23505') {
+        throw new ProvisionCafeError('Café URL or email already taken', 409, 'CONFLICT');
+      }
+      throw retryErr;
     }
-    throw err;
-  } finally {
-    client.release();
   }
 }
 

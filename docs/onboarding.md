@@ -69,6 +69,7 @@ never flashes between register and `/onboarding`.
 ```
 
 - **Slug:** when omitted, derived via `deriveCafeSlugFromName` and allocated (`slug`, `slug-2`, …) server-side.
+- **Email:** one active admin inbox across all cafés (`admin_users_active_email_lower`). Login requires exactly one active row for that email, so a double-submit must 409 rather than insert a second café.
 - **Timezone:** defaults to `Europe/London`.
 - **Kitchen login:** a `barista` KDS user is seeded in the same transaction (password not returned — generate from the dashboard).
 
