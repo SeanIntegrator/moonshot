@@ -37,7 +37,7 @@ export async function resolveOrderLinesWithModifiers(params: {
   const { db, cafeId, lines } = params;
   const ids = [...new Set(lines.map((l) => l.menuItemId))];
 
-  const byId = await fetchMenuItemsByIds(db, cafeId, ids);
+  const byId = await fetchMenuItemsByIds(db, cafeId, ids, { requireEnabledSection: true });
   if (byId.size !== ids.length) {
     throw new ApiHttpError(
       404,

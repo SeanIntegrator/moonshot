@@ -125,7 +125,8 @@ menuRouter.get('/:segment', async (req, res) => {
   const cafeId = req.cafe!.cafeId;
   await ensureSystemMenuSections(pool, cafeId);
   const sections = await listMenuSectionsForCafe(pool, cafeId);
-  if (!sections.some((s) => s.key === segment)) {
+  const section = sections.find((s) => s.key === segment);
+  if (!section || !section.enabled) {
     throw new ApiHttpError(404, ApiErrorCode.NOT_FOUND, 'Unknown category');
   }
 

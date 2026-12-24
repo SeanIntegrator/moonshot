@@ -9,6 +9,19 @@ import { ensureSystemMenuSections, listMenuSectionsForCafe } from './menu-sectio
 
 type Db = Pool | PoolClient;
 
+/**
+ * True when the item's own section is disabled.
+ * Matches order-ahead `groupMenuByCategory`: a disabled parent still surfaces
+ * enabled child sections as stranded leaves. Uncategorised items are not blocked.
+ */
+export const ITEM_IN_DISABLED_SECTION_SQL = `EXISTS (
+      SELECT 1
+      FROM menu_sections s
+      WHERE s.cafe_id = mi.cafe_id
+        AND s.key = mi.category
+        AND s.enabled = FALSE
+    )`;
+
 type AttachRow = {
   menu_item_id: string;
   sort_order: number;
@@ -28,7 +41,11 @@ export async function fetchMenuForCafe(db: Db, cafeId: string, availableOnly = t
   await ensureSystemMenuSections(db, cafeId);
   const sections = await listMenuSectionsForCafe(db, cafeId);
 
-  const availabilityClause = availableOnly ? 'AND mi.is_available = TRUE' : '';
+  // Customer GET /menu must not leak 86'd items *or* items in a hidden section —
+  // otherwise a stale cart / crafted POST can still check them out.
+  const availabilityClause = availableOnly
+    ? `AND mi.is_available = TRUE AND NOT ${ITEM_IN_DISABLED_SECTION_SQL}`
+    : '';
 
   const { rows: itemRows } = await db.query<MenuItemRow>(
     `SELECT
@@ -98,8 +115,13 @@ export async function fetchMenuItemsByIds(
   db: Db,
   cafeId: string,
   itemIds: string[],
+  opts?: { requireEnabledSection?: boolean },
 ): Promise<Map<string, ReturnType<typeof mapMenuItemRow>>> {
   if (itemIds.length === 0) return new Map();
+
+  const sectionClause = opts?.requireEnabledSection
+    ? `AND NOT ${ITEM_IN_DISABLED_SECTION_SQL}`
+    : '';
 
   const { rows: itemRows } = await db.query<MenuItemRow>(
     `SELECT
@@ -107,7 +129,8 @@ export async function fetchMenuItemsByIds(
       mi.category, mi.subcategory, mi.image_url, mi.image_source, mi.use_default_image, mi.emoji, mi.is_available,
       mi.tags, mi.modifier_groups, mi.sizes, mi.archetype, mi.waive_milk_surcharge, mi.allow_no_milk
     FROM menu_items mi
-    WHERE mi.cafe_id = $1 AND mi.id = ANY($2::uuid[]) AND mi.is_available = TRUE`,
+    WHERE mi.cafe_id = $1 AND mi.id = ANY($2::uuid[]) AND mi.is_available = TRUE
+      ${sectionClause}`,
     [cafeId, itemIds],
   );
 
