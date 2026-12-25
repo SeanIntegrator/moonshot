@@ -182,9 +182,18 @@ export async function patchMenuItem(
     sets.push(`price_minor = $${i++}`);
     values.push(body.priceMinor);
   }
+  // Admin item save always resends category even when unchanged. Only a real
+  // move into a section should turn that section back on — otherwise hiding
+  // Food (or any section) is undone by the next price/name edit.
+  let previousCategory: string | undefined;
   if ('category' in body && typeof body.category === 'string') {
     await ensureSystemMenuSections(db, cafeId);
     await assertValidMenuSectionKey(db, cafeId, body.category.trim());
+    const current = await db.query<{ category: string }>(
+      `SELECT category FROM menu_items WHERE id = $1 AND cafe_id = $2`,
+      [itemId, cafeId],
+    );
+    previousCategory = current.rows[0]?.category;
     sets.push(`category = $${i++}`);
     values.push(body.category.trim());
   }
@@ -249,7 +258,12 @@ export async function patchMenuItem(
     await setMenuItemModifierGroups(db, itemId, modifierGroupIds);
   }
 
-  if ('category' in body && typeof body.category === 'string') {
+  if (
+    'category' in body &&
+    typeof body.category === 'string' &&
+    previousCategory !== undefined &&
+    previousCategory !== body.category.trim()
+  ) {
     await enableMenuSectionByKey(db, cafeId, body.category.trim());
   }
 
