@@ -10,20 +10,33 @@ function toDiscountLines(lines: ResolvedOrderLine[]): LoyaltyDiscountLine[] {
 
 /**
  * Loyalty reward discount for checkout — cheapest matching unit price.
- * free_coffee → drinks (incl. custom sections); free_pastry → food.
+ * free_coffee → drink-kind sections (when drink keys are passed);
+ * free_pastry → food.
  */
 export function computeLoyaltyCheckoutDiscountMinor(
   rewardType: string,
   lines: ResolvedOrderLine[],
   foodSectionKeys?: readonly string[] | null,
+  drinkSectionKeys?: readonly string[] | null,
 ): number {
-  return computeLoyaltyRewardDiscountMinor(rewardType, toDiscountLines(lines), foodSectionKeys);
+  return computeLoyaltyRewardDiscountMinor(
+    rewardType,
+    toDiscountLines(lines),
+    foodSectionKeys,
+    drinkSectionKeys,
+  );
 }
 
 /** @deprecated Prefer computeLoyaltyCheckoutDiscountMinor with reward type. */
 export function computeFreeDrinkDiscountMinor(
   lines: ResolvedOrderLine[],
   foodSectionKeys?: readonly string[] | null,
+  drinkSectionKeys?: readonly string[] | null,
 ): number {
-  return computeLoyaltyCheckoutDiscountMinor('free_coffee', lines, foodSectionKeys);
+  return computeLoyaltyCheckoutDiscountMinor(
+    'free_coffee',
+    lines,
+    foodSectionKeys,
+    drinkSectionKeys,
+  );
 }

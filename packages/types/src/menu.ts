@@ -59,14 +59,25 @@ export function isFoodMenuCategory(
 
 /**
  * True when a category key earns a free-drink loyalty reward.
- * Prefer section `kind` / foodSectionKeys when available.
+ * Prefer section `kind`: food keys never match; when drink keys are passed
+ * (including an empty list from a Square café with no drink-kind sections),
+ * only those keys match. Omitted drink keys keep the legacy default-to-drink
+ * behaviour for callers that have not loaded `menu_sections`.
+ *
+ * Unclassified Square sections (Pastries, Bakery, Sandwiches with no Food/Drinks
+ * parent) must not be treated as drinks — otherwise free_coffee discounts food.
  */
 export function isDrinkMenuCategory(
   category: string,
   foodSectionKeys?: readonly string[] | null,
+  drinkSectionKeys?: readonly string[] | null,
 ): boolean {
   if (isFoodMenuCategory(category, foodSectionKeys)) return false;
   if (category === 'extras') return false;
+  // null/undefined = caller did not load drink kinds; [] = loaded, none are drinks.
+  if (drinkSectionKeys != null) {
+    return drinkSectionKeys.includes(category);
+  }
   return true;
 }
 

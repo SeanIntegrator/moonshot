@@ -56,8 +56,11 @@ function lineMatchesRewardType(
   rewardType: string,
   category: string,
   foodSectionKeys?: readonly string[] | null,
+  drinkSectionKeys?: readonly string[] | null,
 ): boolean {
-  if (rewardType === 'free_coffee') return isDrinkMenuCategory(category, foodSectionKeys);
+  if (rewardType === 'free_coffee') {
+    return isDrinkMenuCategory(category, foodSectionKeys, drinkSectionKeys);
+  }
   if (rewardType === 'free_pastry') return isFoodMenuCategory(category, foodSectionKeys);
   return false;
 }
@@ -67,22 +70,29 @@ export function isLoyaltyRewardApplicable(
   rewardType: string,
   lines: ReadonlyArray<Pick<LoyaltyDiscountLine, 'category'>>,
   foodSectionKeys?: readonly string[] | null,
+  drinkSectionKeys?: readonly string[] | null,
 ): boolean {
-  return lines.some((line) => lineMatchesRewardType(rewardType, line.category, foodSectionKeys));
+  return lines.some((line) =>
+    lineMatchesRewardType(rewardType, line.category, foodSectionKeys, drinkSectionKeys),
+  );
 }
 
 /**
  * Free-item discount: cheapest unit price among matching lines (0 if none).
- * Custom drink sections count for free_coffee; foodSectionKeys / *food* for free_pastry.
+ * free_coffee uses drink-kind keys when provided (unclassified Square sections
+ * do not match); foodSectionKeys / *food* for free_pastry.
  */
 export function computeLoyaltyRewardDiscountMinor(
   rewardType: string,
   lines: ReadonlyArray<LoyaltyDiscountLine>,
   foodSectionKeys?: readonly string[] | null,
+  drinkSectionKeys?: readonly string[] | null,
 ): number {
   let min: number | null = null;
   for (const line of lines) {
-    if (!lineMatchesRewardType(rewardType, line.category, foodSectionKeys)) continue;
+    if (!lineMatchesRewardType(rewardType, line.category, foodSectionKeys, drinkSectionKeys)) {
+      continue;
+    }
     if (min == null || line.unitPriceMinor < min) min = line.unitPriceMinor;
   }
   return min ?? 0;

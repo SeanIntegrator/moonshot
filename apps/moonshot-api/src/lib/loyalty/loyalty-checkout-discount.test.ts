@@ -40,6 +40,27 @@ describe('computeLoyaltyCheckoutDiscountMinor', () => {
     ).toBe(0);
   });
 
+  it('does not treat unclassified Square sections as drinks for free_coffee', () => {
+    // Square top-level Pastries/Sandwiches are kind=unclassified (migration 034).
+    // Passing drink keys (even empty) means "do not default unclassified to drink".
+    expect(
+      computeLoyaltyCheckoutDiscountMinor(
+        'free_coffee',
+        [line('pastries', 500), line('sandwiches', 700)],
+        ['food'],
+        [],
+      ),
+    ).toBe(0);
+    expect(
+      computeLoyaltyCheckoutDiscountMinor(
+        'free_coffee',
+        [line('pastries', 200), line('hot_drinks', 340)],
+        ['food'],
+        ['hot_drinks', 'cold_drinks'],
+      ),
+    ).toBe(340);
+  });
+
   it('returns cheapest food unit for free_pastry', () => {
     expect(
       computeLoyaltyCheckoutDiscountMinor('free_pastry', [
@@ -94,6 +115,19 @@ describe('applyRewardDiscountToTotal', () => {
         lines: [line('food', 500)],
         redeemRewardId: 'reward-1',
         rewardType: 'free_coffee',
+      }),
+    ).toThrow(/drink/i);
+  });
+
+  it('rejects free_coffee on unclassified Square pastry-only basket', () => {
+    expect(() =>
+      applyRewardDiscountToTotal({
+        subtotalMinor: 500,
+        lines: [line('pastries', 500)],
+        redeemRewardId: 'reward-1',
+        rewardType: 'free_coffee',
+        foodSectionKeys: ['food'],
+        drinkSectionKeys: [],
       }),
     ).toThrow(/drink/i);
   });

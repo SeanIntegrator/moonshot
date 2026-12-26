@@ -10,8 +10,10 @@ export function applyRewardDiscountToTotal(params: {
   /** Required when redeemRewardId is set — loaded from the unredeemed reward row. */
   rewardType?: string | null;
   foodSectionKeys?: readonly string[] | null;
+  drinkSectionKeys?: readonly string[] | null;
 }): { totalMinor: number; discountMinor: number } {
-  const { subtotalMinor, lines, redeemRewardId, rewardType, foodSectionKeys } = params;
+  const { subtotalMinor, lines, redeemRewardId, rewardType, foodSectionKeys, drinkSectionKeys } =
+    params;
   if (!redeemRewardId) {
     return { totalMinor: subtotalMinor, discountMinor: 0 };
   }
@@ -20,7 +22,12 @@ export function applyRewardDiscountToTotal(params: {
     throw new ApiHttpError(400, ApiErrorCode.VALIDATION, 'Invalid loyalty reward');
   }
 
-  const rawDiscount = computeLoyaltyCheckoutDiscountMinor(rewardType, lines, foodSectionKeys);
+  const rawDiscount = computeLoyaltyCheckoutDiscountMinor(
+    rewardType,
+    lines,
+    foodSectionKeys,
+    drinkSectionKeys,
+  );
   if (rawDiscount <= 0) {
     const message =
       rewardType === 'free_pastry'

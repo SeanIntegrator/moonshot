@@ -5,7 +5,7 @@ import { ApiHttpError } from '../http-errors.js';
 import type { OrderRowDb } from '../order-map.js';
 import { consumeRewardForOrder } from '../loyalty/consume-reward-for-order.js';
 import { applyRewardDiscountToTotal } from '../loyalty/apply-checkout-reward-pricing.js';
-import { loadFoodSectionKeysForCafe } from '../menu/food-section-keys.js';
+import { loadLoyaltySectionKeysForCafe } from '../menu/food-section-keys.js';
 import { findUnredeemedRewardById } from '../loyalty/repository.js';
 import { resolveOrderLinesWithModifiers, type ResolvedOrderLine } from '../order-modifiers.js';
 import {
@@ -73,7 +73,7 @@ export async function createGuestPayInStoreOrder(params: {
     rewardType = reward.rewardType;
   }
 
-  const foodSectionKeys = await loadFoodSectionKeysForCafe(pool, cafeId);
+  const { foodSectionKeys, drinkSectionKeys } = await loadLoyaltySectionKeysForCafe(pool, cafeId);
 
   const { totalMinor, discountMinor } = applyRewardDiscountToTotal({
     subtotalMinor,
@@ -81,6 +81,7 @@ export async function createGuestPayInStoreOrder(params: {
     redeemRewardId,
     rewardType,
     foodSectionKeys,
+    drinkSectionKeys,
   });
 
   const order = await insertOrderWithResolvedLines({

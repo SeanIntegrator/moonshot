@@ -16,10 +16,10 @@ const getStripeOrNull = vi.hoisted(() => vi.fn());
 const isStripeConnectReady = vi.hoisted(() => vi.fn());
 const getStripeConnectAccountId = vi.hoisted(() => vi.fn());
 
-const loadFoodSectionKeysForCafe = vi.hoisted(() => vi.fn());
+const loadLoyaltySectionKeysForCafe = vi.hoisted(() => vi.fn());
 
 vi.mock('./menu/food-section-keys.js', () => ({
-  loadFoodSectionKeysForCafe,
+  loadLoyaltySectionKeysForCafe,
 }));
 
 vi.mock('./order-modifiers.js', () => ({
@@ -125,7 +125,10 @@ describe('createStripeCheckoutOrderResponse', () => {
     });
     recordStripeCheckoutSessionForOrder.mockResolvedValue(undefined);
     deleteAbandonedPendingOrder.mockResolvedValue(undefined);
-    loadFoodSectionKeysForCafe.mockResolvedValue(['food']);
+    loadLoyaltySectionKeysForCafe.mockResolvedValue({
+      foodSectionKeys: ['food'],
+      drinkSectionKeys: ['hot_drinks', 'cold_drinks'],
+    });
   });
 
   it('throws when Stripe client is not configured', async () => {

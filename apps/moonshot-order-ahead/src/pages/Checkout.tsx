@@ -49,13 +49,26 @@ function renderRewardRows(params: {
   selectedRewardId: string | null;
   categoryLines: { category: string }[];
   foodSectionKeys: readonly string[];
+  drinkSectionKeys: readonly string[];
   cafeRewardDescription: string | null | undefined;
   onSelect: (rewardId: string | null) => void;
 }) {
-  const { rewards, selectedRewardId, categoryLines, foodSectionKeys, cafeRewardDescription, onSelect } =
-    params;
+  const {
+    rewards,
+    selectedRewardId,
+    categoryLines,
+    foodSectionKeys,
+    drinkSectionKeys,
+    cafeRewardDescription,
+    onSelect,
+  } = params;
   return rewards.map((reward) => {
-    const applicable = isLoyaltyRewardApplicable(reward.rewardType, categoryLines, foodSectionKeys);
+    const applicable = isLoyaltyRewardApplicable(
+      reward.rewardType,
+      categoryLines,
+      foodSectionKeys,
+      drinkSectionKeys,
+    );
     const applied = selectedRewardId === reward.id;
     return (
       <RewardRow
@@ -116,19 +129,26 @@ export function Checkout() {
     [menu?.sections],
   );
 
+  const drinkSectionKeys = useMemo(
+    () =>
+      menu?.sections?.filter((s) => (s.kind ?? 'drink') === 'drink').map((s) => s.key) ?? [],
+    [menu?.sections],
+  );
+
   const { applicableRewards, otherRewards, splitSections } = useMemo(() => {
     const applicable = rewards.filter((r) =>
-      isLoyaltyRewardApplicable(r.rewardType, categoryLines, foodSectionKeys),
+      isLoyaltyRewardApplicable(r.rewardType, categoryLines, foodSectionKeys, drinkSectionKeys),
     );
     const other = rewards.filter(
-      (r) => !isLoyaltyRewardApplicable(r.rewardType, categoryLines, foodSectionKeys),
+      (r) =>
+        !isLoyaltyRewardApplicable(r.rewardType, categoryLines, foodSectionKeys, drinkSectionKeys),
     );
     return {
       applicableRewards: applicable,
       otherRewards: other,
       splitSections: rewards.length > 1 && applicable.length === 1,
     };
-  }, [rewards, categoryLines, foodSectionKeys]);
+  }, [rewards, categoryLines, foodSectionKeys, drinkSectionKeys]);
 
   useEffect(() => {
     if (!selectedRewardId) return;
@@ -144,6 +164,7 @@ export function Checkout() {
     menuItems: menu?.items,
     rewardType: selectedReward?.rewardType ?? null,
     foodSectionKeys,
+    drinkSectionKeys,
   });
 
   async function placeOrder(): Promise<void> {
@@ -228,6 +249,7 @@ export function Checkout() {
     selectedRewardId,
     categoryLines,
     foodSectionKeys,
+    drinkSectionKeys,
     cafeRewardDescription,
     onSelect: setSelectedRewardId,
   };
