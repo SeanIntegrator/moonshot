@@ -1,6 +1,12 @@
 import type { NormalisedMenu } from '@moonshot/types';
 import type { Pool, PoolClient } from 'pg';
-import { mapMenuItemRow, mapModifierGroupRow, type MenuItemRow, type ModifierGroupRow } from './menu-map.js';
+import {
+  isUnpricedPosMenuItem,
+  mapMenuItemRow,
+  mapModifierGroupRow,
+  type MenuItemRow,
+  type ModifierGroupRow,
+} from './menu-map.js';
 import {
   loadOptionAvailabilityMap,
   overlayGroupAvailability,
@@ -83,7 +89,11 @@ export async function fetchMenuForCafe(db: Db, cafeId: string, availableOnly = t
     groupsByItem.set(row.menu_item_id, list);
   }
 
-  const items = itemRows.map((r) => mapMenuItemRow(r, groupsByItem.get(r.id) ?? []));
+  const items = itemRows
+    .map((r) => mapMenuItemRow(r, groupsByItem.get(r.id) ?? []))
+    // POS open-price rows import at £0; hide them from the customer menu so they
+    // cannot be added to a mixed cart. Admin /manage still lists them (availableOnly=false).
+    .filter((item) => !availableOnly || !isUnpricedPosMenuItem(item));
 
   return {
     cafeId,

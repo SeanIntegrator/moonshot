@@ -9,6 +9,15 @@ import { NO_MILK_OPTION_ID } from '@moonshot/types';
 
 export const SIZE_MODIFIER_GROUP_ID = '__item_size__';
 
+/** POS item with no fixed Square price (VARIABLE_PRICING / gift card imported at £0). */
+export function isUnpricedPosMenuItem(
+  item: Pick<NormalisedMenuItem, 'posItemId' | 'priceMinor' | 'sizes'>,
+): boolean {
+  if (!item.posItemId) return false;
+  if ((item.sizes ?? []).some((s) => s.priceMinor > 0)) return false;
+  return item.priceMinor <= 0;
+}
+
 export type MenuItemRow = {
   id: string;
   pos_item_id: string | null;

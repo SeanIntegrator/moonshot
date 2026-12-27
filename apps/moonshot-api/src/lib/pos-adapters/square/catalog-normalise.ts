@@ -32,6 +32,17 @@ function moneyToMinor(amount: bigint | number | null | undefined): number {
   return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
 }
 
+/** Square product types that must not be sold through Moonshot order-ahead. */
+const UNSELLABLE_SQUARE_PRODUCT_TYPES = new Set(['GIFT_CARD']);
+
+function variationHasFixedPrice(
+  data: CatalogObject.ItemVariation['itemVariationData'] | undefined,
+): boolean {
+  if (!data) return false;
+  if (data.pricingType === 'VARIABLE_PRICING') return false;
+  return data.priceMoney?.amount != null;
+}
+
 function stripHtml(html: string | null | undefined): string | null {
   if (!html?.trim()) return null;
   return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() || null;
@@ -152,12 +163,25 @@ export function normaliseSquareCatalog(
       continue;
     }
 
+    // VARIABLE_PRICING / missing priceMoney / gift cards import as £0 and stay
+    // sellable — mixed carts then undercharge while KDS still gets the line.
+    if (data?.productType && UNSELLABLE_SQUARE_PRODUCT_TYPES.has(data.productType)) {
+      if (itemObj.id) deletedPosItemIds.push(itemObj.id);
+      continue;
+    }
+
+    const variationObjs = (data?.variations ?? []).filter(
+      (v): v is CatalogObject.ItemVariation =>
+        v.type === 'ITEM_VARIATION' && !v.isDeleted && variationHasFixedPrice(v.itemVariationData),
+    );
+    if (variationObjs.length === 0) {
+      if (itemObj.id) deletedPosItemIds.push(itemObj.id);
+      continue;
+    }
+
     const placement = resolveItemCategoryPlacement(data, placementMap);
     usedKeys.add(placement.sectionKey);
 
-    const variationObjs = (data?.variations ?? []).filter(
-      (v): v is CatalogObject.ItemVariation => v.type === 'ITEM_VARIATION' && !v.isDeleted,
-    );
     const sizes: NormalisedItemSize[] = [];
     let priceMinor = 0;
     let currency = 'GBP';

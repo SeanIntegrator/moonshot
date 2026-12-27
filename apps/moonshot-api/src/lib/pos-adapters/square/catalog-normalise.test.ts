@@ -192,4 +192,189 @@ describe('catalog-normalise', () => {
     expect(catalog.sections.some((s) => s.key === 'savory' && s.parentKey === 'food')).toBe(true);
     expect(catalog.sections.some((s) => s.key === 'food')).toBe(true);
   });
+
+  it('does not import VARIABLE_PRICING items as £0 sellable rows', () => {
+    const snapshot: SquareCatalogSnapshot = {
+      items: [
+        {
+          type: 'ITEM',
+          id: 'ITEM_OPEN',
+          isDeleted: false,
+          itemData: {
+            name: 'Custom Amount',
+            variations: [
+              {
+                type: 'ITEM_VARIATION',
+                id: 'VAR_OPEN',
+                isDeleted: false,
+                itemVariationData: {
+                  name: 'Regular',
+                  pricingType: 'VARIABLE_PRICING',
+                },
+              },
+            ],
+          },
+        },
+      ],
+      categories: [],
+      modifierLists: [],
+      images: [],
+      latestTime: new Date().toISOString(),
+    };
+    const catalog = normaliseSquareCatalog('cafe-1', snapshot);
+    expect(catalog.items.find((i) => i.posItemId === 'ITEM_OPEN')).toBeUndefined();
+    expect(catalog.deletedPosItemIds).toContain('ITEM_OPEN');
+  });
+
+  it('does not import items whose only variation has no priceMoney', () => {
+    const snapshot: SquareCatalogSnapshot = {
+      items: [
+        {
+          type: 'ITEM',
+          id: 'ITEM_EMPTY_PRICE',
+          isDeleted: false,
+          itemData: {
+            name: 'Broken',
+            variations: [
+              {
+                type: 'ITEM_VARIATION',
+                id: 'VAR_EMPTY',
+                isDeleted: false,
+                itemVariationData: { name: 'Regular', pricingType: 'FIXED_PRICING' },
+              },
+            ],
+          },
+        },
+      ],
+      categories: [],
+      modifierLists: [],
+      images: [],
+      latestTime: new Date().toISOString(),
+    };
+    const catalog = normaliseSquareCatalog('cafe-1', snapshot);
+    expect(catalog.items.find((i) => i.posItemId === 'ITEM_EMPTY_PRICE')).toBeUndefined();
+    expect(catalog.deletedPosItemIds).toContain('ITEM_EMPTY_PRICE');
+  });
+
+  it('does not import Square gift cards', () => {
+    const snapshot: SquareCatalogSnapshot = {
+      items: [
+        {
+          type: 'ITEM',
+          id: 'ITEM_GIFT',
+          isDeleted: false,
+          itemData: {
+            name: 'Gift Card',
+            productType: 'GIFT_CARD',
+            variations: [
+              {
+                type: 'ITEM_VARIATION',
+                id: 'VAR_GIFT',
+                isDeleted: false,
+                itemVariationData: {
+                  name: 'Custom',
+                  pricingType: 'VARIABLE_PRICING',
+                },
+              },
+            ],
+          },
+        },
+      ],
+      categories: [],
+      modifierLists: [],
+      images: [],
+      latestTime: new Date().toISOString(),
+    };
+    const catalog = normaliseSquareCatalog('cafe-1', snapshot);
+    expect(catalog.items.find((i) => i.posItemId === 'ITEM_GIFT')).toBeUndefined();
+    expect(catalog.deletedPosItemIds).toContain('ITEM_GIFT');
+  });
+
+  it('keeps FIXED_PRICING amount 0 (intentional free) and drops only unpriced sibling sizes', () => {
+    const snapshot: SquareCatalogSnapshot = {
+      items: [
+        {
+          type: 'ITEM',
+          id: 'ITEM_WATER',
+          isDeleted: false,
+          itemData: {
+            name: 'Tap water',
+            variations: [
+              {
+                type: 'ITEM_VARIATION',
+                id: 'VAR_WATER',
+                isDeleted: false,
+                itemVariationData: {
+                  name: 'Regular',
+                  pricingType: 'FIXED_PRICING',
+                  priceMoney: { amount: 0n, currency: 'GBP' },
+                },
+              },
+            ],
+          },
+        },
+        {
+          type: 'ITEM',
+          id: 'ITEM_MIXED',
+          isDeleted: false,
+          itemData: {
+            name: 'Platter',
+            variations: [
+              {
+                type: 'ITEM_VARIATION',
+                id: 'VAR_OPEN_SIZE',
+                isDeleted: false,
+                itemVariationData: { name: 'Market', pricingType: 'VARIABLE_PRICING' },
+              },
+              {
+                type: 'ITEM_VARIATION',
+                id: 'VAR_FIXED_SIZE',
+                isDeleted: false,
+                itemVariationData: {
+                  name: 'Small',
+                  pricingType: 'FIXED_PRICING',
+                  priceMoney: { amount: 800n, currency: 'GBP' },
+                },
+              },
+            ],
+          },
+        },
+      ],
+      categories: [],
+      modifierLists: [],
+      images: [],
+      latestTime: new Date().toISOString(),
+    };
+    const catalog = normaliseSquareCatalog('cafe-1', snapshot);
+    const water = catalog.items.find((i) => i.posItemId === 'ITEM_WATER');
+    expect(water?.priceMinor).toBe(0);
+    expect(water?.isAvailable).toBe(true);
+    expect(catalog.deletedPosItemIds).not.toContain('ITEM_WATER');
+
+    const platter = catalog.items.find((i) => i.posItemId === 'ITEM_MIXED');
+    expect(platter?.priceMinor).toBe(800);
+    // One priced variation left → treated as a simple item, not a size picker.
+    expect(platter?.sizes).toHaveLength(0);
+    expect(catalog.deletedPosItemIds).not.toContain('ITEM_MIXED');
+  });
+
+  it('does not import items with no variations', () => {
+    const snapshot: SquareCatalogSnapshot = {
+      items: [
+        {
+          type: 'ITEM',
+          id: 'ITEM_NO_VAR',
+          isDeleted: false,
+          itemData: { name: 'Empty', variations: [] },
+        },
+      ],
+      categories: [],
+      modifierLists: [],
+      images: [],
+      latestTime: new Date().toISOString(),
+    };
+    const catalog = normaliseSquareCatalog('cafe-1', snapshot);
+    expect(catalog.items.find((i) => i.posItemId === 'ITEM_NO_VAR')).toBeUndefined();
+    expect(catalog.deletedPosItemIds).toContain('ITEM_NO_VAR');
+  });
 });

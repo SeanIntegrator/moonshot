@@ -235,7 +235,17 @@ export function resolveModifiersForLine(
     }
   }
 
-  return { unitPriceMinor: base + delta, modifiers: resolved };
+  const unitPriceMinor = base + delta;
+  // Square open-price / gift-card rows land at £0; a mixed cart would undercharge.
+  if (menuItem.posItemId && unitPriceMinor <= 0) {
+    throw new ApiHttpError(
+      400,
+      ApiErrorCode.VALIDATION,
+      `"${menuItem.name}" cannot be ordered online because it has no fixed price`,
+    );
+  }
+
+  return { unitPriceMinor, modifiers: resolved };
 }
 
 function modifierSnapshot(

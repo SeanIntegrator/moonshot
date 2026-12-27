@@ -134,4 +134,27 @@ describe('resolveModifiersForLine', () => {
     const line: CreateOrderLineInput = { menuItemId: 'mi-1', quantity: 1 };
     expect(() => resolveModifiersForLine(item, line)).toThrow(/no selection/);
   });
+
+  it('rejects a POS-owned item with no fixed price so mixed carts cannot undercharge', () => {
+    const item: NormalisedMenuItem = {
+      ...flatWhiteItem(),
+      posItemId: 'ITEM_OPEN',
+      name: 'Custom Amount',
+      priceMinor: 0,
+      modifierGroups: [],
+    };
+    const line: CreateOrderLineInput = { menuItemId: 'mi-1', quantity: 1 };
+    expect(() => resolveModifiersForLine(item, line)).toThrow(/no fixed price/);
+  });
+
+  it('still allows a Moonshot-owned £0 item (non-POS)', () => {
+    const item: NormalisedMenuItem = {
+      ...flatWhiteItem(),
+      posItemId: null,
+      priceMinor: 0,
+      modifierGroups: [],
+    };
+    const line: CreateOrderLineInput = { menuItemId: 'mi-1', quantity: 1 };
+    expect(resolveModifiersForLine(item, line).unitPriceMinor).toBe(0);
+  });
 });
