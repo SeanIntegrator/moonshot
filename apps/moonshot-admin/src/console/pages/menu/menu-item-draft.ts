@@ -4,15 +4,16 @@ import { defaultAllowNoMilk, DRINK_ARCHETYPE_SLOT_GROUP_NAMES } from '@moonshot/
 
 export type DraftItem = NormalisedMenuItem & { attachedGroupIds: string[] };
 
-export function toDraft(item: NormalisedMenuItem, library: CafeModifierGroup[]): DraftItem {
-  const libraryIds = new Set(library.map((g) => g.id));
+export function toDraft(item: NormalisedMenuItem, _library: CafeModifierGroup[]): DraftItem {
   return {
     ...structuredClone(item),
     sizes: item.sizes ?? [],
     archetype: item.archetype ?? null,
     waiveMilkSurcharge: item.waiveMilkSurcharge ?? false,
     allowNoMilk: item.allowNoMilk ?? false,
-    attachedGroupIds: item.modifierGroups.filter((g) => libraryIds.has(g.id)).map((g) => g.id),
+    // Keep every attached list, including Moonshot-only groups hidden from a POS-filtered library.
+    // Filtering here made Save POST modifierGroupIds: [] and DELETE milks/shots/prep after Connect Square.
+    attachedGroupIds: item.modifierGroups.map((g) => g.id),
   };
 }
 
@@ -54,11 +55,14 @@ export function applyArchetypeToDraft(
   const bySlot = new Map(
     library.filter((g) => g.slot && g.slot !== 'other').map((g) => [g.slot, g] as const),
   );
-  const posPreserved = draft.attachedGroupIds.filter((id) => {
+  const libraryIds = new Set(library.map((g) => g.id));
+  // POS-filtered libraries hide seeded Milks/Shots/prep. Dropping those ids on a recipe
+  // change would POST an incomplete list and wipe kitchen prep / milk upcharges.
+  const attachedGroupIds = draft.attachedGroupIds.filter((id) => {
+    if (!libraryIds.has(id)) return true;
     const g = library.find((x) => x.id === id);
     return g?.options.some((o) => o.posOptionId != null) === true || g?.posGroupId != null;
   });
-  const attachedGroupIds = [...posPreserved];
   for (const slot of recipe.slots) {
     const group = bySlot.get(slot) ?? byName.get(DRINK_ARCHETYPE_SLOT_GROUP_NAMES[slot]);
     if (!group) continue;
@@ -95,16 +99,30 @@ export function toggleAttachedGroup(
   };
 }
 
+function sameGroupIds(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((id) => set.has(id));
+}
+
 /** PATCH body: POS-linked items omit catalogue fields Square will overwrite. */
 export function itemPatchBody(draft: DraftItem): MenuItemPatchBody {
-  const display = {
+  // Omit attachments unless they actually changed — same pattern as hide-on-menu.
+  // Always sending modifierGroupIds made a price/photo save DELETE-then-INSERT the list.
+  const attachmentsChanged = !sameGroupIds(
+    draft.attachedGroupIds,
+    draft.modifierGroups.map((g) => g.id),
+  );
+  const display: MenuItemPatchBody = {
     imageUrl: draft.imageUrl,
     isAvailable: draft.isAvailable,
-    modifierGroupIds: draft.attachedGroupIds,
     archetype: draft.archetype,
     waiveMilkSurcharge: draft.waiveMilkSurcharge,
     allowNoMilk: draft.allowNoMilk,
   };
+  if (attachmentsChanged) {
+    display.modifierGroupIds = draft.attachedGroupIds;
+  }
   if (isPosOwnedItem(draft)) return display;
   return {
     name: draft.name,

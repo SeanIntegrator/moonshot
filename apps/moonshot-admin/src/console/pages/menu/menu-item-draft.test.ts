@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import type { DrinkArchetypeDef } from '@moonshot/domain';
 import type { CafeModifierGroup, NormalisedMenuItem } from '@moonshot/types';
-import { itemDraftDirty, itemPatchBody, toDraft, toggleAttachedGroup } from './menu-item-draft.js';
+import {
+  applyArchetypeToDraft,
+  itemDraftDirty,
+  itemPatchBody,
+  toDraft,
+  toggleAttachedGroup,
+} from './menu-item-draft.js';
 
 const item: NormalisedMenuItem = {
   id: '1',
@@ -46,6 +53,50 @@ const library: CafeModifierGroup[] = [
     slot: 'shots',
   },
 ];
+
+const squareOnlyLibrary: CafeModifierGroup[] = [
+  {
+    id: 'sq-milk',
+    name: 'Milk Options',
+    selectionType: 'single',
+    required: true,
+    options: [{ id: 'sq-oat', posOptionId: 'SQ_OAT', name: 'Oat', priceMinor: 50, isDefault: false }],
+    sortOrder: 0,
+    posGroupId: 'MODLIST_MILK',
+    slot: 'milk',
+  },
+];
+
+const milkForwardHot: DrinkArchetypeDef = {
+  id: 'milk-forward-hot',
+  label: 'Milk-forward hot',
+  description: 'Latte',
+  slots: ['milk', 'shots'],
+  milkCharge: 'standard',
+};
+
+function leftoverTemplateLatte(): NormalisedMenuItem {
+  return {
+    ...item,
+    posItemId: null,
+    modifierGroups: [
+      {
+        id: 'moonshot-milks',
+        name: 'Milks',
+        selectionType: 'single',
+        required: true,
+        options: [{ id: 'oat', posOptionId: null, name: 'Oat', priceMinor: 50, isDefault: false }],
+      },
+      {
+        id: 'moonshot-shots',
+        name: 'Shots',
+        selectionType: 'single',
+        required: false,
+        options: [{ id: 'dbl', posOptionId: null, name: 'Double', priceMinor: 0, isDefault: true }],
+      },
+    ],
+  };
+}
 
 describe('itemDraftDirty', () => {
   it('is clean for an unmodified draft', () => {
@@ -93,5 +144,47 @@ describe('itemPatchBody', () => {
     expect(body.name).toBe('Latte');
     expect(body.priceMinor).toBe(380);
     expect(body.category).toBe('coffee');
+  });
+
+  it('omits modifierGroupIds when attachments are unchanged', () => {
+    const leftover = leftoverTemplateLatte();
+    const body = itemPatchBody(toDraft(leftover, squareOnlyLibrary));
+    expect(body).not.toHaveProperty('modifierGroupIds');
+  });
+
+  it('sends modifierGroupIds when the owner detaches a Moonshot list', () => {
+    const leftover = leftoverTemplateLatte();
+    const draft = toggleAttachedGroup(
+      toDraft(leftover, squareOnlyLibrary),
+      'moonshot-shots',
+      squareOnlyLibrary,
+    );
+    expect(itemPatchBody(draft).modifierGroupIds).toEqual(['moonshot-milks']);
+  });
+});
+
+describe('POS-filtered library after Connect Square', () => {
+  it('keeps Moonshot attachments that the visible library hides', () => {
+    const leftover = leftoverTemplateLatte();
+    expect(toDraft(leftover, squareOnlyLibrary).attachedGroupIds).toEqual([
+      'moonshot-milks',
+      'moonshot-shots',
+    ]);
+  });
+
+  it('does not mark a leftover drink dirty just because Square hid its lists', () => {
+    const leftover = leftoverTemplateLatte();
+    expect(itemDraftDirty(toDraft(leftover, squareOnlyLibrary), leftover, squareOnlyLibrary)).toBe(
+      false,
+    );
+  });
+
+  it('preserves hidden Moonshot lists when the recipe template is reapplied', () => {
+    const leftover = leftoverTemplateLatte();
+    const draft = toDraft(leftover, squareOnlyLibrary);
+    const next = applyArchetypeToDraft(draft, 'milk-forward-hot', milkForwardHot, squareOnlyLibrary);
+    expect(next.attachedGroupIds).toEqual(
+      expect.arrayContaining(['moonshot-milks', 'moonshot-shots', 'sq-milk']),
+    );
   });
 });
